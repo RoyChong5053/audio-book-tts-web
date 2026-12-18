@@ -1193,8 +1193,13 @@ function bindPlayer() {
     // 末句的句内高亮展平并全标已读，避免整句留黄
     const ps = document.querySelectorAll("#reader-content p.sentence");
     markReadUpTo(ps.length);
+    // 结束时 currentPosition() 会落在末块起点而非终点，显式上报终点 100%
+    const lastCh = S.book ? S.book.chapters.length - 1 : 0;
+    const lastS = S.book ? Math.max(0, (S.book.chapters[lastCh]?.sentences.length || 1) - 1) : 0;
+    api.send("/api/report", "POST", {
+      chapter: lastCh, sentence: lastS, fraction: 1, charOffset: -1, percent: 100,
+    }).catch(() => {});
     api.send("/api/pause", "POST", {}).catch(() => {});
-    reportNow();
     updatePlayerBar();
   });
   p.on("error", (msg) => {
