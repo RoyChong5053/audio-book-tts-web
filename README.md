@@ -55,10 +55,11 @@ audio/books/<id>/audio/<model>/  播放归档（每个播放周期一个 WAV）
 | `PageUp` / `k` | 上一章 |
 | `PageDown` / `j` | 下一章 |
 | `b` | 书签面板 |
+| `o` | 目录面板 |
 | `i`（书架） | 导入 |
 | `Esc` | 关面板 |
 
-也支持 Media Session（耳机/系统媒体键）与拖拽导入。
+进度条可点击/拖动跳转；也支持 Media Session（耳机/系统媒体键）与拖拽导入。
 
 ## abook CLI（Hyprland 快捷键）
 

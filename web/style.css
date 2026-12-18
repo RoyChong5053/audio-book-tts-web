@@ -51,6 +51,21 @@ html, body {
 .btn.icon.big { font-size: 22px; padding: 10px 16px; }
 .btn:disabled { opacity: .45; cursor: default; }
 
+/* SVG 图标 */
+.btn, .panel-head .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.ic {
+  width: 18px; height: 18px;
+  fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.ic.solid { fill: currentColor; stroke: none; }
+.btn.icon .ic { width: 17px; height: 17px; }
+.btn.icon.big .ic { width: 22px; height: 22px; }
+.ic.logo { width: 24px; height: 24px; color: var(--accent); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
 input[type="text"], input[type="password"], input[type="number"], select {
   background: var(--field-bg);
   border: 1px solid var(--field-border);
@@ -71,7 +86,8 @@ input[type="range"] { accent-color: var(--accent); }
   justify-content: space-between;
   padding: 18px 26px 10px;
 }
-.shelf-head h1 { font-size: 22px; margin: 0; font-weight: 650; }
+.shelf-head h1 { font-size: 22px; margin: 0; font-weight: 650; display: flex; align-items: center; gap: 9px; }
+.shelf-count { font-size: 12.5px; color: var(--dim); font-weight: 400; margin-left: 2px; }
 .shelf-actions { display: flex; gap: 10px; align-items: center; }
 #file-input { display: none; }
 
@@ -108,9 +124,12 @@ input[type="range"] { accent-color: var(--accent); }
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 44px;
+  font-size: 52px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, .82);
   background: linear-gradient(160deg, #2a3140, #1a1f27);
-  color: var(--dim);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .45);
+  letter-spacing: .02em;
 }
 .book-meta { padding: 10px 12px 12px; }
 .book-title {
@@ -184,13 +203,16 @@ input[type="range"] { accent-color: var(--accent); }
 .reader-chapter-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reader-actions { display: flex; gap: 4px; }
 .reader-actions .btn.icon.active { background: var(--sentence-bg); border-color: var(--accent); }
+.sleep-left { font-size: 11px; color: var(--hot); }
+.sleep-left:empty { display: none; }
 
 .reader-body { flex: 1; display: flex; min-height: 0; position: relative; }
 
 .reader-content {
   flex: 1;
   overflow-y: auto;
-  padding: calc(var(--margin) * 1.6) var(--margin) 40vh;
+  /* 桌面阅读体验：正文居中成列（约 42em），窄屏退化为页边距 */
+  padding: calc(var(--margin) * 1.6) max(var(--margin), calc((100% - 42em) / 2)) 40vh;
   font-size: var(--font-size);
   line-height: var(--line-height);
   font-family: var(--reader-font);
@@ -251,8 +273,18 @@ input[type="range"] { accent-color: var(--accent); }
 .progress-track {
   flex: 1; height: 5px; background: var(--field-bg);
   border-radius: 3px; cursor: pointer; position: relative;
+  transition: height .12s;
 }
-.progress-fill { height: 100%; background: var(--accent); border-radius: 3px; width: 0; }
+.progress-track:hover { height: 8px; }
+.progress-fill { height: 100%; background: var(--accent); border-radius: 3px; width: 0; position: relative; }
+.progress-fill::after {
+  content: ""; position: absolute; right: -6px; top: 50%;
+  transform: translateY(-50%) scale(0);
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); transition: transform .12s;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, .25);
+}
+.progress-track:hover .progress-fill::after { transform: translateY(-50%) scale(1); }
 .progress-label { font-size: 12px; color: var(--dim); white-space: nowrap; display: flex; gap: 10px; }
 .player-controls { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; position: relative; }
 .speed-wrap select { padding: 6px 8px; font-size: 13px; }

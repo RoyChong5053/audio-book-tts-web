@@ -139,6 +139,7 @@ function renderLibrary() {
   const grid = $("#book-grid");
   grid.innerHTML = "";
   $("#shelf-empty").hidden = S.library.length > 0;
+  $("#shelf-count").textContent = S.library.length ? `${S.library.length} 本` : "";
   for (const info of S.library) {
     const card = document.createElement("div");
     card.className = "book-card";
@@ -158,7 +159,11 @@ function renderLibrary() {
     function placeholder() {
       const d = document.createElement("div");
       d.className = "book-cover-placeholder";
-      d.textContent = "📖";
+      // 每书独立配色：书名哈希定色相；封面显示首字
+      let h = 0;
+      for (const ch of info.title) h = (h * 31 + ch.codePointAt(0)) % 360;
+      d.style.background = `linear-gradient(160deg, hsl(${h} 34% 27%), hsl(${(h + 42) % 360} 40% 13%))`;
+      d.textContent = [...info.title][0] || "📖";
       return d;
     }
 
@@ -269,6 +274,7 @@ async function openBook(bookId, opts = {}) {
     $("#reader").hidden = false;
     $("#reader-book-title").textContent = book.title;
     renderChapter(S.chapter, pos.co >= 0 ? pos.co : (book.chapters[S.chapter]?.sentences[pos.s] || [])[1] || 0);
+    updateProgressUI({ chapter: S.chapter, sentenceIndex: pos.s || 0 });
     renderToc();
     updatePlayerBar();
     setupMediaSession();
@@ -331,8 +337,9 @@ function markReadUpTo(sentenceIndex) {
   ps.forEach((p, i) => {
     p.classList.toggle("read", i < sentenceIndex);
     p.classList.remove("current");
+    // 把句内高亮 span 展平回文本（remove 会丢字）
     const hot = p.querySelector(".hot-part");
-    if (hot) hot.remove();
+    if (hot) hot.replaceWith(document.createTextNode(hot.textContent));
   });
 }
 
@@ -352,10 +359,12 @@ function onHighlight(pos) {
   const ps = content.querySelectorAll("p.sentence");
 
   if (pos.sentenceIndex !== S.lastSentence) {
-    // 换句：更新已读/当前标记
+    // 换句：更新已读/当前标记；展平上一句的句内高亮（否则整句留 hot 色）
     ps.forEach((p, i) => {
       p.classList.toggle("read", i < pos.sentenceIndex);
       p.classList.toggle("current", i === pos.sentenceIndex);
+      const hot = p.querySelector(".hot-part");
+      if (hot) hot.replaceWith(document.createTextNode(hot.textContent));
     });
     S.lastSentence = pos.sentenceIndex;
     S.lastHighlight = -1;
@@ -523,6 +532,42 @@ async function nextChapter() {
   if (S.book && S.chapter < S.book.chapters.length - 1) await jumpToChapter(S.chapter + 1);
 }
 
+/** 进度条百分比（0-100）→ (章, 句) 跳转；拖动中只更新视觉，松手才真跳。 */
+async function seekToPercent(pct) {
+  if (!S.book) return;
+  const chapters = S.book.chapters;
+  let total = 0;
+  for (const c of chapters) total += c.text.length;
+  if (total <= 0) return;
+  const target = Math.floor((total * Math.max(0, Math.min(100, pct))) / 100);
+  let chars = 0;
+  let chapter = chapters.length - 1;
+  let offset = 0;
+  for (let ci = 0; ci < chapters.length; ci++) {
+    if (target < chars + chapters[ci].text.length || ci === chapters.length - 1) {
+      chapter = ci;
+      offset = Math.max(0, target - chars);
+      break;
+    }
+    chars += chapters[ci].text.length;
+  }
+  const { index: s } = S.player.sentenceAt(chapter, offset);
+  updateProgressUI({ chapter, sentenceIndex: s });
+  const wasPlaying = S.player.playing && !S.player.paused;
+  if (chapter !== S.chapter) renderChapter(chapter, -1);
+  if (wasPlaying) {
+    await startPlayback(chapter, s, -1);
+  } else {
+    await api.send("/api/open", "POST", { bookId: S.bookId, chapter, sentence: s }).catch(() => {});
+    const ps = $("#reader-content").querySelectorAll("p.sentence");
+    S.lastSentence = s;
+    S.lastHighlight = -1;
+    markReadUpTo(s);
+    ps[s]?.classList.add("current");
+    autoScrollTo(ps[s]);
+  }
+}
+
 /* ---------------- 进度上报 / UI ---------------- */
 
 function computePercent(chapter, sentence) {
@@ -564,9 +609,10 @@ function updateProgressUI(pos) {
 
 function updatePlayerBar() {
   const p = S.player;
-  const playIcon = p.playing && !p.paused ? "⏸" : "▶";
-  $("#btn-play").textContent = playIcon;
-  $("#mini-play").textContent = playIcon;
+  const icon = p.playing && !p.paused ? "#i-pause" : "#i-play";
+  for (const sel of ["#btn-play", "#mini-play"]) {
+    $(sel).querySelector("use")?.setAttribute("href", icon);
+  }
   updateMiniPlayer();
   updateSleepButton();
 }
@@ -733,12 +779,12 @@ async function addBookmark() {
 function updateSleepButton() {
   const btn = $("#btn-sleep");
   const at = S.settings?.sleepAt || 0;
+  const leftEl = $("#sleep-left");
   if (at > Date.now()) {
-    const left = Math.ceil((at - Date.now()) / 60000);
-    btn.textContent = `🌙${left}`;
+    leftEl.textContent = `${Math.ceil((at - Date.now()) / 60000)}分`;
     btn.classList.add("active");
   } else {
-    btn.textContent = "🌙";
+    leftEl.textContent = "";
     btn.classList.remove("active");
   }
 }
@@ -1087,6 +1133,10 @@ function bindKeyboard() {
         $("#bookmark-panel").hidden = !$("#bookmark-panel").hidden;
         if (!$("#bookmark-panel").hidden) refreshBookmarks();
         break;
+      case "o":
+      case "O":
+        $("#toc-panel").hidden = !$("#toc-panel").hidden;
+        break;
       case "Escape":
         $("#toc-panel").hidden = true;
         $("#bookmark-panel").hidden = true;
@@ -1140,6 +1190,9 @@ function bindPlayer() {
   });
   p.on("finished", () => {
     toast("本书朗读完毕");
+    // 末句的句内高亮展平并全标已读，避免整句留黄
+    const ps = document.querySelectorAll("#reader-content p.sentence");
+    markReadUpTo(ps.length);
     api.send("/api/pause", "POST", {}).catch(() => {});
     reportNow();
     updatePlayerBar();
@@ -1209,6 +1262,36 @@ async function init() {
   $("#btn-next-sentence").onclick = () => nextSentence();
   $("#btn-prev-chapter").onclick = () => prevChapter();
   $("#btn-next-chapter").onclick = () => nextChapter();
+
+  // 进度条：点击/拖动跳转（拖动中只更新视觉，松手才跳）
+  const track = $("#progress-track");
+  let seeking = false;
+  let dragPct = 0;
+  const pctFrom = (e) => {
+    const r = track.getBoundingClientRect();
+    return r.width > 0 ? Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100)) : 0;
+  };
+  const paintDrag = () => {
+    $("#progress-fill").style.width = dragPct + "%";
+    $("#progress-percent").textContent = Math.round(dragPct) + "%";
+  };
+  track.addEventListener("pointerdown", (e) => {
+    seeking = true;
+    dragPct = pctFrom(e);
+    track.setPointerCapture(e.pointerId);
+    paintDrag();
+  });
+  track.addEventListener("pointermove", (e) => {
+    if (!seeking) return;
+    dragPct = pctFrom(e);
+    paintDrag();
+  });
+  track.addEventListener("pointerup", async () => {
+    if (!seeking) return;
+    seeking = false;
+    await seekToPercent(dragPct);
+  });
+  track.addEventListener("pointercancel", () => { seeking = false; });
   $("#speed-select").addEventListener("change", () => {
     const r = parseFloat($("#speed-select").value);
     S.player.setSpeed(r);
@@ -1218,17 +1301,7 @@ async function init() {
     }
   });
 
-  // 进度条点击定位
-  $("#progress-track").addEventListener("click", async (e) => {
-    if (!S.book) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const target = seekToPercent(pct);
-    if (!target) return;
-    const wasPlaying = S.player.playing && !S.player.paused;
-    if (target.chapter !== S.chapter) renderChapter(target.chapter, -1);
-    if (wasPlaying) await startPlayback(target.chapter, target.sentence, -1);
-  });
+  // 进度条点击/拖动跳转的绑定见 init() 开头的 pointer 事件
 
   // 目录 / 书签
   $("#btn-toc").onclick = () => {
@@ -1274,27 +1347,6 @@ async function init() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
-}
-
-/** 全书百分比 → (chapter, sentence) */
-function seekToPercent(pct) {
-  const book = S.book;
-  if (!book) return null;
-  let total = 0;
-  for (const c of book.chapters) total += c.text.length;
-  if (total <= 0) return null;
-  const target = Math.floor(total * pct);
-  let chars = 0;
-  for (let ci = 0; ci < book.chapters.length; ci++) {
-    const ch = book.chapters[ci];
-    if (target < chars + ch.text.length || ci === book.chapters.length - 1) {
-      const offset = Math.max(0, target - chars);
-      const { index } = S.player.sentenceAt(ci, offset);
-      return { chapter: ci, sentence: index };
-    }
-    chars += ch.text.length;
-  }
-  return null;
 }
 
 document.addEventListener("DOMContentLoaded", init);
