@@ -63,6 +63,7 @@ const S = {
   pollTimer: 0,
   importing: 0,
   errorShown: "",
+  sessionLost: false,
 };
 window.__S = S; // 调试钩子
 
@@ -217,7 +218,10 @@ async function loadProgresses() {
   await Promise.all(infos.map(async (info) => {
     try {
       const p = await api.get(`/api/progress/${info.id}`);
-      info._progress = p.pc || 0;
+      // 大书初期比例 <1% 会被 floor 成 0，但已有位置不算未读
+      const started = p.pc > 0 || p.c > 0 || p.s > 0 || p.co >= 0;
+      info._progress = started ? Math.max(1, p.pc || 0) : 0;
+      info._pctLabel = started ? (p.pc > 0 ? `读到 ${p.pc}%` : "读到 <1%") : "未读";
     } catch { info._progress = 0; }
   }));
   // 只重画进度条，避免整页闪
@@ -226,8 +230,7 @@ async function loadProgresses() {
     const card = cards[i];
     if (!card) return;
     card.querySelector(".book-progress i").style.width = (info._progress || 0) + "%";
-    card.querySelector(".book-pct").textContent =
-      info._progress > 0 ? `读到 ${info._progress}%` : "未读";
+    card.querySelector(".book-pct").textContent = info._pctLabel || "未读";
   });
 }
 
@@ -722,6 +725,17 @@ function renderServerState(st) {
     toast(st.error, true, 6000);
   }
   if (!st.error) S.errorShown = "";
+
+  // 服务端会话丢失（服务重启 / CLI stop）→ 自动重新打开当前书，避免后续播放报「没有打开的书」
+  if (S.book && st.bookId === S.bookId) S.sessionLost = false;
+  if (S.book && !st.bookId && !S.openingFromServer && !S.sessionLost) {
+    S.sessionLost = true;
+    S.openingFromServer = true;
+    const pos = currentVisualPosition();
+    api.send("/api/open", "POST", { bookId: S.bookId, chapter: pos.chapter, sentence: pos.sentence })
+      .catch(() => {})
+      .finally(() => { S.openingFromServer = false; });
+  }
 
   // CLI 命令（abook next/prev/toggle…）
   for (const c of st.cmds || []) execCmd(c);
