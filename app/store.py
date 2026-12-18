@@ -40,6 +40,28 @@ class BookStore:
             os.makedirs(d, exist_ok=True)
         # RLock：delete() 持锁时会调 _remove_progress()（也要拿锁）
         self._lock = threading.RLock()
+        self._migrate_legacy_layouts()
+
+    def _migrate_legacy_layouts(self) -> None:
+        """一次性修复旧版分块偏移错位的已导入书籍（保留书签/进度/ID）。"""
+        try:
+            names = os.listdir(self.books_dir)
+        except OSError:
+            return
+        for fn in names:
+            if fn == "index.json" or not fn.endswith(".json"):
+                continue
+            path = os.path.join(self.books_dir, fn)
+            raw = self._read_json(path)
+            if not isinstance(raw, dict):
+                continue
+            book = Book.from_json(raw)
+            changed = False
+            for ch in book.chapters:
+                if book_parser.repair_chapter_offsets(ch):
+                    changed = True
+            if changed:
+                self.save(book)
 
     # ---------------- 索引 ----------------
 

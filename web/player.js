@@ -11,6 +11,7 @@ const WEIGHT_SENTENCE_END = 3.5; // 。！？!?\n
 const WEIGHT_COMMA = 1.5;        // ，、；：,;:…
 const INITIAL_PRELOAD_MS = 20_000; // 开口前至少缓冲这么多
 const KEEP_BUFFERS = 6;
+const LOOKAHEAD_SEC = 3.5; // 当前块还剩这么多秒时，提前取下一块并排进 Web Audio 时间轴
 
 function charWeight(ch) {
   if ("。！？!?\n".includes(ch)) return WEIGHT_SENTENCE_END;
@@ -26,12 +27,15 @@ class AudioBookPlayer {
     this.speed = 1;
     this.playing = false;
     this.paused = false;
+    this._pausePos = null;
     this.currentChunk = -1;
     this.currentSource = null;
     this.currentBuffer = null;
     this.currentStartWhen = 0;   // ctx 时间轴上 source.start 的 when
     this.currentStartOffset = 0; // buffer 内偏移（秒）
     this.nextStartWhen = 0;
+    this._scheduled = null;      // 已排进时间轴的下一块 { chunkIdx, buf, source, offset, startWhen, endWhen, epoch }
+    this._scheduling = null;     // 正在提前取下一块的 token
     this.weightsCache = new Map();
     this.buffers = new Map();    // chunkIndex -> AudioBuffer
     this.pendingFetch = new Map();
@@ -166,6 +170,8 @@ class AudioBookPlayer {
     this.error = null;
     this._pausePos = null;
     const epoch = ++this._epoch;
+    this.stopSource();
+    this.nextStartWhen = 0;
 
     let startChunk = -1;
     let targetChar = -1;
@@ -268,8 +274,66 @@ class AudioBookPlayer {
     try { src.start(when, offset); } catch (e) { this.emit("error", String(e)); }
   }
 
+  /** 把下一块提前排进 Web Audio 时间轴（从当前块结束的瞬间开始，零间隙） */
+  _scheduleNextSource(chunkIdx, buf, offset, epoch) {
+    const ctx = this.ensureContext();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = this.speed;
+    src.connect(ctx.destination);
+    const when = Math.max(ctx.currentTime + 0.02, this.nextStartWhen || 0);
+    const endWhen = when + (buf.duration - offset) / this.speed;
+    src.onended = () => {
+      if (epoch !== this._epoch || this.currentSource !== src) return;
+      this._onChunkEnded(epoch);
+    };
+    this._scheduled = {
+      chunkIdx, buf, source: src, offset, startWhen: when, endWhen, epoch,
+    };
+    try { src.start(when, offset); } catch (e) {
+      this._scheduled = null;
+      this.emit("error", String(e));
+    }
+  }
+
+  /** 当前块快播完时，提前取下一块并排程；每帧由 tick 轻量检查 */
+  _maybeScheduleNext(epoch) {
+    if (epoch !== this._epoch || !this.playing || this.paused) return;
+    if (this._scheduled || this._scheduling || !this.currentSource || !this.ctx) return;
+    const next = this.nextPlayable(this.currentChunk + 1);
+    if (next < 0) return;
+    const remaining = this.nextStartWhen - this.ctx.currentTime;
+    if (remaining > LOOKAHEAD_SEC) return;
+    const token = {};
+    this._scheduling = token;
+    this.fetchChunk(next, epoch).then((buf) => {
+      if (this._scheduling === token) this._scheduling = null;
+      if (epoch !== this._epoch || !this.playing || this.paused) return;
+      if (this._scheduled) return;
+      // 已经切走（例如等待期间被回退/拖动）就放弃
+      if (this.currentChunk >= next) return;
+      if (this.nextPlayable(this.currentChunk + 1) !== next) return;
+      this._scheduleNextSource(next, buf, 0, epoch);
+    }).catch(() => {
+      if (this._scheduling === token) this._scheduling = null;
+    });
+  }
+
   async _onChunkEnded(epoch) {
     if (epoch !== this._epoch || !this.playing || this.paused) return;
+    // 下一块已提前排好：无缝切到它（onended 由排程时挂的回调继续接力）
+    if (this._scheduled) {
+      const sch = this._scheduled;
+      this._scheduled = null;
+      this.currentChunk = sch.chunkIdx;
+      this.currentBuffer = sch.buf;
+      this.currentSource = sch.source;
+      this.currentStartWhen = sch.startWhen;
+      this.currentStartOffset = sch.offset;
+      this.nextStartWhen = sch.endWhen;
+      this.emit("chunkStarted", sch.chunkIdx);
+      return;
+    }
     const next = this.nextPlayable(this.currentChunk + 1);
     if (next < 0) {
       this.playing = false;
@@ -278,8 +342,9 @@ class AudioBookPlayer {
       this.emit("state", this.stateObj());
       return;
     }
-    // 下一块可能还没就绪：边等边显示缓冲状态
+    // 下一块没来得及提前排程：边等边显示缓冲状态（回调式兜底，可能有间隙）
     this.currentChunk = next;
+    this.nextStartWhen = 0;
     this.emit("buffering", true);
     try {
       await this._playChunkAt(next, -1, epoch);
@@ -333,15 +398,18 @@ class AudioBookPlayer {
   }
 
   stopSources() {
-    if (this.currentSource) {
-      try { this.currentSource.onended = null; this.currentSource.stop(); } catch (e) { /* noop */ }
-    }
-    this.currentSource = null;
+    this.stopSource();
     this.currentBuffer = null;
     this.nextStartWhen = 0;
   }
 
   stopSource() {
+    if (this._scheduled) {
+      const sch = this._scheduled;
+      this._scheduled = null;
+      try { sch.source.onended = null; sch.source.stop(); } catch (e) { /* noop */ }
+    }
+    this._scheduling = null;
     if (this.currentSource) {
       try { this.currentSource.onended = null; this.currentSource.stop(); } catch (e) { /* noop */ }
       this.currentSource = null;
@@ -357,7 +425,17 @@ class AudioBookPlayer {
       this.speed = r;
       this.currentSource.playbackRate.value = r;
       const remain = Math.max(0, this.currentBuffer.duration - bufTime);
-      this.nextStartWhen = this.ctx.currentTime + remain / r;
+      const newEnd = this.ctx.currentTime + remain / r;
+      if (this._scheduled) {
+        // 已排程的下一块按旧结束时间启动：取消后按新时间重新排
+        const sch = this._scheduled;
+        this._scheduled = null;
+        try { sch.source.onended = null; sch.source.stop(); } catch (e) { /* noop */ }
+        this.nextStartWhen = newEnd;
+        this._scheduleNextSource(sch.chunkIdx, sch.buf, 0, this._epoch);
+      } else {
+        this.nextStartWhen = newEnd;
+      }
     } else {
       this.speed = r;
     }
@@ -372,6 +450,8 @@ class AudioBookPlayer {
 
   /** 当前播放位置（用于高亮 / 恢复 / 上报） */
   currentPosition() {
+    // 暂停时源已停，保留暂停瞬间的位置（避免落在块首）
+    if (this.paused && this._pausePos) return this._pausePos;
     if (this.currentChunk < 0 || !this.book) return null;
     const chunk = this.chunks[this.currentChunk];
     if (!chunk) return null;
@@ -453,9 +533,12 @@ class AudioBookPlayer {
 
   _startTick() {
     this._stopTick();
+    const epoch = this._epoch;
     const tick = () => {
-      if (!this.playing) return;
+      if (epoch !== this._epoch || !this.playing) return;
       this._raf = requestAnimationFrame(tick);
+      if (this.paused) return;
+      this._maybeScheduleNext(epoch);
       const pos = this.currentPosition();
       if (!pos) return;
       this.emit("highlight", pos);

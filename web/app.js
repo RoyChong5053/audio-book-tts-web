@@ -472,9 +472,9 @@ async function togglePlay() {
 }
 
 function currentVisualPosition() {
-  // 播放器有位置用播放器；否则用章节高亮/进度
+  // 正在播放/暂停时用播放器位置；结束后或已停止用章节高亮/进度（避免回到旧块）
   const ppos = S.player.currentPosition();
-  if (ppos && S.player.currentChunk >= 0) {
+  if (ppos && S.player.playing && S.player.currentChunk >= 0) {
     return { chapter: ppos.chapter, sentence: ppos.sentenceIndex, charOffset: ppos.charIndex };
   }
   if (S.lastSentence >= 0 && S.book) {
@@ -510,6 +510,7 @@ async function playFromSentence(chapterIndex, sentenceIndex) {
 async function jumpToChapter(chapterIndex) {
   if (!S.book) return;
   const wasPlaying = S.player.playing && !S.player.paused;
+  if (!wasPlaying && S.player.playing) S.player.stop(); // 暂停中跳章：丢弃旧暂停点
   renderChapter(chapterIndex, -1);
   if (wasPlaying) {
     await startPlayback(chapterIndex, 0, -1);
@@ -537,6 +538,7 @@ async function stepSentence(dir) {
     else s = ch.sentences.length - 1;
   }
   const wasPlaying = S.player.playing && !S.player.paused;
+  if (!wasPlaying && S.player.playing) S.player.stop(); // 暂停中切句：丢弃旧暂停点
   if (chapter !== S.chapter) renderChapter(chapter, -1);
   if (wasPlaying) await startPlayback(chapter, s, -1);
   else {
@@ -580,6 +582,7 @@ async function seekToPercent(pct) {
   const { index: s } = S.player.sentenceAt(chapter, offset);
   updateProgressUI({ chapter, sentenceIndex: s });
   const wasPlaying = S.player.playing && !S.player.paused;
+  if (!wasPlaying && S.player.playing) S.player.stop(); // 暂停中跳转：丢弃旧暂停点
   if (chapter !== S.chapter) renderChapter(chapter, -1);
   if (wasPlaying) {
     await startPlayback(chapter, s, -1);

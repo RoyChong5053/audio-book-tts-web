@@ -38,6 +38,27 @@ class TestStore:
         assert loaded.title == book.title
         assert len(loaded.chapters) == len(book.chapters)
 
+    def test_migrates_legacy_chapter_offsets(self, data_dir):
+        from app.models import Book, Chapter, Sentence
+
+        store = BookStore()
+        legacy = Book(
+            id="legacy-book", title="旧书", author="", format="txt",
+            source_name="旧书.txt", cover_path=None, added_at=1,
+            chapters=[Chapter("第一章", "第一段。\n\n\n\n第二段。", [
+                Sentence("第一段。", 0, 4),
+                Sentence("第二段。", 6, 10),
+            ])],
+        )
+        store.save(legacy)
+        # 重新打开：启动时自动迁移旧偏移
+        store2 = BookStore()
+        fixed = store2.load("legacy-book")
+        assert fixed is not None
+        assert fixed.chapters[0].text == "第一段。\n\n第二段。"
+        for s in fixed.chapters[0].sentences:
+            assert fixed.chapters[0].text[s.start:s.end] == s.text
+
     def test_empty_file_rejected(self, store):
         import tempfile
 

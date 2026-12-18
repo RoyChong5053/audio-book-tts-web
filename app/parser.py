@@ -599,7 +599,7 @@ class ChapterBuilder:
 
     def __init__(self, title: str):
         self.title = title
-        self._parts: list[str] = []  # 段间以 "\n\n" 连接
+        self._parts: list[str] = []  # 各段原文，build 时以 "\n\n" 连接
         self._sentences: list[Sentence] = []
 
     def add_paragraph(self, raw: str) -> None:
@@ -610,10 +610,9 @@ class ChapterBuilder:
         p = p.strip()
         if not p:
             return
-        prefix = "" if not self._parts else "\n\n"
-        # 每个 part 已含自己的前缀，当前全文长度 = 各 part 长度之和
-        base = sum(len(x) for x in self._parts) + len(prefix)
-        self._parts.append(prefix + p)
+        # 当前全文长度 = 已存各段长度之和 + 段间及新前缀的 "\n\n" 总数
+        base = sum(len(x) for x in self._parts) + (2 * len(self._parts) if self._parts else 0)
+        self._parts.append(p)
         for s, e in split_sentence_ranges(p):
             s0, e0 = s, e
             while s0 < e0 and p[s0].isspace():
@@ -679,3 +678,46 @@ def split_sentence_ranges(p: str) -> list[tuple[int, int]]:
     if start < n:
         emit(n)
     return out
+
+
+def is_chapter_layout_ok(ch: Chapter) -> bool:
+    """章节每个句子的 [start, end) 切片是否与句子文本一致。"""
+    if not ch.text:
+        return True
+    if not ch.sentences:
+        return False
+    return all(
+        ch.text[s.start:s.end] == s.text
+        for s in ch.sentences
+    )
+
+
+def repair_chapter_offsets(ch: Chapter) -> bool:
+    """修复旧版 ChapterBuilder 的段落偏移错位（段间被写成 4 个换行、偏移只按 2 个算）。
+
+    旧数据里正文是 p0 + "\\n\\n\\n\\n" + p1 + ...，句子文本本身正确但区间整体错位，
+    导致 TTS 按区间切片时每段开头/结尾被切掉若干字。这里把段间收敛回 "\\n\\n"，
+    再按与 ChapterBuilder 相同的规则重算全部句子区间。
+    返回是否做了修复。
+    """
+    if is_chapter_layout_ok(ch):
+        return False
+    text = re.sub(r"\n{3,}", "\n\n", ch.text) if ch.text else ""
+    if not text.strip():
+        return False
+    sentences: list[Sentence] = []
+    offset = 0
+    for idx, p in enumerate(text.split("\n\n")):
+        if idx:
+            offset += 2
+        for s, e in split_sentence_ranges(p):
+            while s < e and p[s].isspace():
+                s += 1
+            while e > s and p[e - 1].isspace():
+                e -= 1
+            if e > s:
+                sentences.append(Sentence(p[s:e], offset + s, offset + e))
+        offset += len(p)
+    ch.text = text
+    ch.sentences = sentences
+    return True

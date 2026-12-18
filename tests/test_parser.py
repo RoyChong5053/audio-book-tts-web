@@ -44,6 +44,46 @@ class TestTxt:
                 assert s.end <= len(ch.text)
                 assert s.text == ch.text[s.start:s.end]
 
+    def test_multiparagraph_offsets(self, tmp_path):
+        # 多段章节：旧版把段间写成 4 个换行、偏移按 2 个算，导致句子区间错位
+        f = tmp_path / "多段.txt"
+        f.write_text(
+            "第一章 开始\n\n第一段第一句。第一段第二句。\n\n第二段。\n\n第三段第一句！第三段第二句？\n\n"
+            "第二章 结束\n\n甲。\n\n乙。丙。",
+            encoding="utf-8",
+        )
+        parsed = parse_file(str(f), "多段.txt", "text/plain")
+        book = parsed.to_book("id", "多段.txt", None, 0)
+        assert len(book.chapters) == 2
+        for ch in book.chapters:
+            assert "\n\n\n" not in ch.text
+            assert len(ch.sentences) >= 3
+            for s in ch.sentences:
+                assert ch.text[s.start:s.end] == s.text
+        # 段间恰好 2 个换行
+        assert "\n\n第二段。" in book.chapters[0].text
+        assert "\n\n乙。丙。" in book.chapters[1].text
+
+    def test_repair_legacy_chapter_offsets(self):
+        from app.models import Chapter, Sentence
+        from app.parser import repair_chapter_offsets
+
+        # 模拟旧数据：4 个换行，句子区间按 2 个换行累计（第二段起偏移错位）
+        text = "第一段。\n\n\n\n第二段。\n\n\n\n第三段。"
+        legacy = Chapter("旧章", text, [
+            Sentence("第一段。", 0, 4),
+            Sentence("第二段。", 6, 10),   # 实际在 8..12
+            Sentence("第三段。", 12, 16),  # 实际在 16..20
+        ])
+        assert not all(legacy.text[s.start:s.end] == s.text for s in legacy.sentences)
+        assert repair_chapter_offsets(legacy) is True
+        assert legacy.text == "第一段。\n\n第二段。\n\n第三段。"
+        assert [s.text for s in legacy.sentences] == ["第一段。", "第二段。", "第三段。"]
+        for s in legacy.sentences:
+            assert legacy.text[s.start:s.end] == s.text
+        # 已正确的章节不再改动
+        assert repair_chapter_offsets(legacy) is False
+
     def test_decodes_gbk(self, tmp_path):
         f = tmp_path / "gbk.txt"
         f.write_bytes("第一章\n\n你好，世界。".encode("gb18030"))
