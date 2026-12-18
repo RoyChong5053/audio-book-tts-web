@@ -166,10 +166,13 @@ def register_routes(app: FastAPI) -> None:
 
     @app.post("/api/bookmarks")
     def add_bookmark(body: dict):
+        book_id = body.get("bookId") or ""
+        if not isinstance(book_id, str) or get_store().load(book_id) is None:
+            raise HTTPException(404, "书籍不存在")
         b = get_store().add_bookmark(
-            body.get("bookId", ""), _int_field(body, "chapter", 0),
-            _int_field(body, "sentence", 0), body.get("chapterTitle", ""),
-            body.get("note", ""),
+            book_id, _int_field(body, "chapter", 0),
+            _int_field(body, "sentence", 0), str(body.get("chapterTitle") or ""),
+            str(body.get("note") or ""),
         )
         return b.to_json()
 
