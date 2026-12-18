@@ -57,12 +57,14 @@ const S = {
   suppressScrollUntil: 0,
   lastHighlight: -1,
   lastSentence: -1,
+  lastPlayed: null,   // 书架「继续收听」浮层：{ id, title, pct }
   sleepTimer: 0,
   toastTimer: 0,
   pollTimer: 0,
   importing: 0,
   errorShown: "",
 };
+window.__S = S; // 调试钩子
 
 /* ---------------- 工具 ---------------- */
 
@@ -189,12 +191,21 @@ function renderLibrary() {
       if (!confirm(`删除《${info.title}》？音频归档会保留在数据目录。`)) return;
       await api.send(`/api/book/${info.id}`, "DELETE");
       toast("已删除");
+      if (S.lastPlayed?.id === info.id) {
+        S.lastPlayed = null;
+        localStorage.removeItem("abook-last");
+      }
       refreshLibrary();
     };
 
     card.append(coverWrap, meta, del);
     card.onclick = () => openBook(info.id);
     grid.appendChild(card);
+  }
+  // 浮层指向的书已被删除则清掉
+  if (S.lastPlayed && !S.library.some((b) => b.id === S.lastPlayed.id)) {
+    S.lastPlayed = null;
+    localStorage.removeItem("abook-last");
   }
   // 进度条：拉一次进度（轻量）
   loadProgresses();
@@ -274,6 +285,11 @@ async function openBook(bookId, opts = {}) {
     $("#reader").hidden = false;
     $("#reader-book-title").textContent = book.title;
     renderChapter(S.chapter, pos.co >= 0 ? pos.co : (book.chapters[S.chapter]?.sentences[pos.s] || [])[1] || 0);
+    // 记住存档句：恢复播放时从存档位置继续，而非章首；并标出当前句
+    S.lastSentence = pos.s >= 0 ? pos.s : -1;
+    if (pos.s >= 0) {
+      $("#reader-content").querySelectorAll("p.sentence")[pos.s]?.classList.add("current");
+    }
     updateProgressUI({ chapter: S.chapter, sentenceIndex: pos.s || 0 });
     renderToc();
     updatePlayerBar();
@@ -292,6 +308,12 @@ function closeBook() {
   $("#shelf").hidden = false;
   $("#toc-panel").hidden = true;
   $("#bookmark-panel").hidden = true;
+  // 书架浮层记录最后收听位置（持久化，刷新后仍在）
+  if (S.book && S.bookId) {
+    const s = S.lastSentence >= 0 ? S.lastSentence : 0;
+    S.lastPlayed = { id: S.bookId, title: S.book.title, pct: computePercent(S.chapter, s) };
+    localStorage.setItem("abook-last", JSON.stringify(S.lastPlayed));
+  }
   S.book = null;
   S.bookId = null;
   refreshLibrary();
@@ -617,21 +639,25 @@ function updatePlayerBar() {
   updateSleepButton();
 }
 
+/** 书架「继续收听」浮层：仅在书架可见且有最后收听记录时显示 */
 function updateMiniPlayer() {
   const mp = $("#mini-player");
-  if (!S.book) { mp.hidden = true; return; }
+  const inReader = $("#reader").hidden === false;
+  if (inReader || !S.lastPlayed) { mp.hidden = true; return; }
   mp.hidden = false;
-  $("#mini-title").textContent = S.book.title;
-  const ch = S.book.chapters[S.chapter];
-  const p = S.player;
-  let sub = ch ? ch.title : "";
-  if (p.currentChunk >= 0) {
-    const pos = p.currentPosition();
-    if (pos) sub = `${ch ? ch.title : ""} · 第 ${pos.sentenceIndex + 1} 句`;
-  }
-  const st = S.serverState;
-  if (st?.prefetching) sub += " · 后台预读中";
-  $("#mini-sub").textContent = sub;
+  $("#mini-title").textContent = S.lastPlayed.title;
+  $("#mini-sub").textContent = S.lastPlayed.pct > 0
+    ? `读到 ${S.lastPlayed.pct}% · 空格或 ▶ 继续`
+    : "未读 · 空格或 ▶ 开始";
+}
+
+/** 从书架浮层恢复收听：打开书并从存档句播放 */
+async function resumeLastPlayed() {
+  const r = S.lastPlayed;
+  if (!r) return;
+  await openBook(r.id);
+  if (!S.book) return;
+  await togglePlay();
 }
 
 async function execCmd(c) {
@@ -1092,6 +1118,8 @@ function bindKeyboard() {
   document.addEventListener("keydown", (e) => {
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") return;
+    // 空格落在按钮上时交给按钮原生激活，避免双重 toggle
+    if (e.key === " " && tag === "button") return;
     if ($("#settings-modal").hidden === false || $("#sleep-modal").hidden === false) {
       if (e.key === "Escape") {
         $("#settings-modal").hidden = true;
@@ -1101,6 +1129,7 @@ function bindKeyboard() {
     }
     if ($("#reader").hidden) {
       if (e.key === "i" || e.key === "I") $("#file-input").click();
+      if (e.key === " ") { e.preventDefault(); resumeLastPlayed(); }
       return;
     }
     switch (e.key) {
@@ -1218,6 +1247,12 @@ async function init() {
   bindPlayer();
   bindKeyboard();
 
+  // 恢复上次会话的「继续收听」浮层
+  try {
+    const r = JSON.parse(localStorage.getItem("abook-last") || "null");
+    if (r && r.id && typeof r.title === "string") S.lastPlayed = r;
+  } catch { /* noop */ }
+
   // 书架
   $("#btn-import").onclick = () => $("#file-input").click();
   $("#file-input").addEventListener("change", (e) => {
@@ -1248,17 +1283,10 @@ async function init() {
     if (e.dataTransfer?.files?.length) importFiles(e.dataTransfer.files);
   });
 
-  // mini-player
-  $("#mini-play").onclick = () => togglePlay();
-  $("#mini-prev").onclick = () => prevSentence();
-  $("#mini-next").onclick = () => nextSentence();
-  $("#mini-stop").onclick = async () => {
-    S.player.stop();
-    await api.send("/api/stop", "POST", {}).catch(() => {});
-    updatePlayerBar();
-  };
-  $("#mini-open").onclick = () => { if (S.bookId) openBook(S.bookId); };
-  $("#mini-info").onclick = () => { if (S.bookId) openBook(S.bookId); };
+  // mini-player（书架继续收听浮层）
+  $("#mini-play").onclick = () => resumeLastPlayed();
+  $("#mini-open").onclick = () => { if (S.lastPlayed) openBook(S.lastPlayed.id); };
+  $("#mini-info").onclick = () => { if (S.lastPlayed) openBook(S.lastPlayed.id); };
 
   // 阅读器
   $("#btn-back").onclick = closeBook;
