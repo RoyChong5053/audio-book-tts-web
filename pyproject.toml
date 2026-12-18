@@ -18,5 +18,8 @@ dev = ["pytest>=8.0"]
 [project.scripts]
 abook = "app.cli:main"
 
+[tool.setuptools]
+packages = ["app"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
