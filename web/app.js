@@ -880,7 +880,7 @@ function fillSettingsForm() {
   s.profiles.forEach((p, i) => {
     const o = document.createElement("option");
     o.value = String(i);
-    o.textContent = p.name + (i === s.activeProfile ? " ✓" : "");
+    o.textContent = p.name;
     sel.appendChild(o);
   });
   sel.value = String(s.activeProfile);
@@ -1006,17 +1006,17 @@ function bindSettings() {
     st.className = "status-text";
     try {
       const r = await api.get("/api/models");
-      const names = r.models.slice(0, 50).join(", ");
-      st.textContent = `共 ${r.models.length} 个：${names}`;
+      st.textContent = `共 ${r.models.length} 个，点输入框可选`;
       st.className = "status-text";
-      // 点选填入：简单起见弹 prompt 选择
-      const pick = prompt("填入哪个模型？\n" + r.models.slice(0, 30).map((m, i) => `${i + 1}. ${m}`).join("\n"));
-      const idx = parseInt(pick, 10) - 1;
-      if (r.models[idx]) {
-        $("#set-model").value = r.models[idx];
-        await saveSettingsPatch({ tts: { ...S.settings.tts, model: r.models[idx] } });
-        toast("已填入 " + r.models[idx]);
+      // datalist 候选：点模型输入框即弹出选择
+      const dl = $("#model-list");
+      dl.innerHTML = "";
+      for (const m of r.models) {
+        const o = document.createElement("option");
+        o.value = m;
+        dl.appendChild(o);
       }
+      $("#set-model").focus();
     } catch (e) {
       st.textContent = e.message;
       st.className = "status-text err";

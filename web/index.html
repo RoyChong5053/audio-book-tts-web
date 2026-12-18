@@ -147,7 +147,8 @@
         <div class="field-row"><label for="set-key">API Key</label><input type="password" id="set-key" placeholder="sk-..." autocomplete="off"></div>
         <div class="field-row"><label for="set-model">Model</label>
           <div class="inline-row">
-            <input type="text" id="set-model" placeholder="kokoro-tts">
+            <input type="text" id="set-model" placeholder="kokoro-tts" list="model-list" autocomplete="off">
+            <datalist id="model-list"></datalist>
             <button class="btn ghost" id="btn-fetch-models">拉取模型列表</button>
           </div>
         </div>
