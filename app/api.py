@@ -1,0 +1,394 @@
+"""FastAPI 路由：书库 / 阅读 / 播放控制 / TTS 配置 / 存储管理。"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import threading
+
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from .audio_store import AudioMeta, BookAudioStore
+from .models import Position
+from .reading import ReadingService
+from .settings import (CHUNK_PRESETS, THEMES, TTS_FORMATS, AppSettings,
+                       SettingsStore, TtsProfile, data_dir)
+from .store import BookStore, StoreError
+from .tts import TtsError, list_models, synthesize
+
+WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+
+_store: BookStore | None = None
+_settings: SettingsStore | None = None
+_audio: BookAudioStore | None = None
+_reading: ReadingService | None = None
+_init_lock = threading.Lock()
+
+
+def get_store() -> BookStore:
+    global _store
+    with _init_lock:
+        if _store is None:
+            _store = BookStore()
+        return _store
+
+
+def get_settings() -> SettingsStore:
+    global _settings
+    with _init_lock:
+        if _settings is None:
+            _settings = SettingsStore()
+        return _settings
+
+
+def get_audio() -> BookAudioStore:
+    global _audio
+    with _init_lock:
+        if _audio is None:
+            _audio = BookAudioStore(os.path.join(data_dir(), "audio"))
+        return _audio
+
+
+def get_reading() -> ReadingService:
+    global _reading
+    with _init_lock:
+        if _reading is None:
+            _reading = ReadingService(get_store(), get_settings(), get_audio())
+        return _reading
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="听书 · AudioBook Web")
+    register_routes(app)
+    return app
+
+
+def register_routes(app: FastAPI) -> None:
+
+    # ---------------- 书库 ----------------
+
+    @app.get("/api/library")
+    def library():
+        return [i.to_json() for i in get_store().library()]
+
+    @app.post("/api/import")
+    async def import_book(file: UploadFile):
+        name = file.filename or "book"
+        suffix = os.path.splitext(name)[1] or ".bin"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp_path = tmp.name
+            while chunk := await file.read(1 << 20):
+                tmp.write(chunk)
+        try:
+            book = get_store().import_file(tmp_path, name, file.content_type or "")
+        except StoreError as e:
+            raise HTTPException(400, str(e))
+        finally:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        # 打开并预取，跟手机 App「导入后即可听」一致
+        try:
+            get_reading().open_book(book.id)
+        except Exception:
+            pass
+        return book.to_info().to_json()
+
+    @app.delete("/api/book/{book_id}")
+    def delete_book(book_id: str):
+        r = get_reading()
+        if r.state().get("bookId") == book_id:
+            r.stop()
+        get_store().delete(book_id)
+        return {"ok": True}
+
+    @app.get("/api/book/{book_id}")
+    def get_book(book_id: str):
+        book = get_store().load(book_id)
+        if book is None:
+            raise HTTPException(404, "书籍不存在")
+        return book.to_json()
+
+    @app.get("/api/book/{book_id}/cover")
+    def get_cover(book_id: str):
+        path = get_store().cover_file(book_id)
+        if path is None:
+            raise HTTPException(404)
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/api/book/{book_id}/chunks")
+    def get_chunks(book_id: str):
+        try:
+            return [c.to_json() for c in get_reading().chunk_manifest(book_id)]
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    # ---------------- 进度 / 书签 ----------------
+
+    @app.get("/api/progress/{book_id}")
+    def get_progress(book_id: str):
+        return get_store().progress(book_id).to_json()
+
+    @app.put("/api/progress/{book_id}")
+    def put_progress(book_id: str, pos: dict):
+        get_store().save_progress(book_id, Position.from_json(pos))
+        return {"ok": True}
+
+    @app.get("/api/bookmarks")
+    def list_bookmarks(bookId: str | None = None):
+        return [b.to_json() for b in get_store().bookmarks(bookId)]
+
+    @app.post("/api/bookmarks")
+    def add_bookmark(body: dict):
+        b = get_store().add_bookmark(
+            body.get("bookId", ""), int(body.get("chapter", 0)),
+            int(body.get("sentence", 0)), body.get("chapterTitle", ""),
+            body.get("note", ""),
+        )
+        return b.to_json()
+
+    @app.delete("/api/bookmark/{bookmark_id}")
+    def delete_bookmark(bookmark_id: str):
+        get_store().delete_bookmark(bookmark_id)
+        return {"ok": True}
+
+    # ---------------- 播放控制 ----------------
+
+    @app.post("/api/cmd")
+    def push_cmd(body: dict):
+        """CLI/快捷键下发的命令；前端轮询 /api/state 时取走执行。"""
+        name = str(body.get("cmd", "")).strip()
+        allowed = {"play", "pause", "toggle", "stop", "next", "prev", "nextch", "prevch"}
+        if name not in allowed:
+            raise HTTPException(400, f"未知命令: {name}")
+        get_reading().push_cmd(name)
+        return {"ok": True}
+
+    @app.post("/api/import-path")
+    def import_path(body: dict):
+        """按服务器本地路径导入（abook CLI 用）。"""
+        path = body.get("path", "")
+        if not path or not os.path.isfile(path):
+            raise HTTPException(400, "文件不存在")
+        try:
+            book = get_store().import_file(path, os.path.basename(path), "")
+        except StoreError as e:
+            raise HTTPException(400, str(e))
+        try:
+            get_reading().open_book(book.id)
+        except Exception:
+            pass
+        return book.to_info().to_json()
+
+    @app.get("/api/state")
+    def state():
+        return get_reading().state()
+
+    @app.post("/api/open")
+    def open_book(body: dict):
+        book_id = body.get("bookId")
+        if not book_id:
+            raise HTTPException(400, "缺少 bookId")
+        try:
+            return get_reading().open_book(
+                book_id,
+                chapter=int(body.get("chapter", -1)),
+                sentence=int(body.get("sentence", -1)),
+                char_offset=int(body.get("charOffset", -1)),
+            )
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    @app.post("/api/play")
+    def play(body: dict):
+        try:
+            return get_reading().play(
+                chapter=int(body.get("chapter", -1)),
+                sentence=int(body.get("sentence", -1)),
+                char_offset=int(body.get("charOffset", -1)),
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/pause")
+    def pause():
+        return get_reading().pause()
+
+    @app.post("/api/stop")
+    def stop():
+        return get_reading().stop()
+
+    @app.post("/api/report")
+    def report(body: dict):
+        """浏览器节流上报进度 + 当前播放的 chunk。"""
+        r = get_reading()
+        if "chunkIndex" in body:
+            r.chunk_played(int(body["chunkIndex"]))
+        if "chapter" in body:
+            r.report_progress(
+                int(body.get("chapter", 0)), int(body.get("sentence", 0)),
+                float(body.get("fraction", 0)), int(body.get("charOffset", -1)),
+                int(body.get("percent", 0)),
+            )
+        return r.state()
+
+    @app.get("/api/audio/{book_id}/{key}")
+    def audio_chunk(book_id: str, key: str):
+        if not key or not all(c in "0123456789abcdef" for c in key.lower()):
+            raise HTTPException(400, "非法 key")
+        result = get_reading().get_audio(book_id, key)
+        if result is None:
+            raise HTTPException(404, "音频尚未合成")
+        content_type, data = result
+        if AudioMeta.is_wav(data):
+            return Response(content=data, media_type="audio/wav")
+        if AudioMeta.is_pcm(content_type):
+            wav = AudioMeta.wrap_wav(content_type, data)
+            return Response(content=wav, media_type="audio/wav")
+        if "mpeg" in content_type or "mp3" in content_type:
+            return Response(content=data, media_type="audio/mpeg")
+        if "ogg" in content_type or "opus" in content_type:
+            return Response(content=data, media_type="audio/ogg")
+        if "flac" in content_type:
+            return Response(content=data, media_type="audio/flac")
+        return Response(content=data, media_type=content_type or "application/octet-stream")
+
+    # ---------------- 设置 ----------------
+
+    @app.get("/api/settings")
+    def get_settings_route():
+        return get_settings().get().to_json()
+
+    @app.put("/api/settings")
+    def put_settings(patch: dict):
+        s = get_settings().update(patch)
+        return s.to_json()
+
+    @app.get("/api/meta")
+    def meta():
+        """前端渲染设置页用的枚举。"""
+        return {
+            "themes": [t.to_json() for t in THEMES],
+            "chunkPresets": [{"id": p.id, "label": p.label, "chars": p.chars} for p in CHUNK_PRESETS],
+            "formats": [{"id": f.id, "label": f.label, "value": f.request_value} for f in TTS_FORMATS],
+            "defaults": {"base": "http://192.168.10.2:3000/v1", "model": "kokoro-tts", "voice": "zf_043"},
+        }
+
+    # ---------------- Profile ----------------
+
+    @app.get("/api/profiles")
+    def list_profiles():
+        s = get_settings().get()
+        return {"profiles": [p.to_json() for p in s.profiles], "active": s.active_profile}
+
+    @app.post("/api/profiles")
+    def add_profile(body: dict):
+        st = get_settings()
+        s = st.get()
+        s.profiles.append(TtsProfile.from_json(body))
+        st.save(s)
+        return {"profiles": [p.to_json() for p in s.profiles], "active": s.active_profile}
+
+    @app.put("/api/profiles/{idx}")
+    def update_profile(idx: int, body: dict):
+        st = get_settings()
+        s = st.get()
+        if not (0 <= idx < len(s.profiles)):
+            raise HTTPException(404)
+        s.profiles[idx] = TtsProfile.from_json(body)
+        st.save(s)
+        return {"profiles": [p.to_json() for p in s.profiles], "active": s.active_profile}
+
+    @app.delete("/api/profiles/{idx}")
+    def delete_profile(idx: int):
+        st = get_settings()
+        s = st.get()
+        if not (0 <= idx < len(s.profiles)) or len(s.profiles) <= 1:
+            raise HTTPException(400, "至少保留一个 Profile")
+        s.profiles.pop(idx)
+        s.active_profile = max(0, min(s.active_profile, len(s.profiles) - 1))
+        st.save(s)
+        return {"profiles": [p.to_json() for p in s.profiles], "active": s.active_profile}
+
+    @app.post("/api/profiles/{idx}/activate")
+    def activate_profile(idx: int):
+        st = get_settings()
+        s = st.get()
+        if not (0 <= idx < len(s.profiles)):
+            raise HTTPException(404)
+        s.active_profile = idx
+        p = s.profiles[idx]
+        s.tts.base_url = p.base_url
+        s.tts.api_key = p.api_key
+        s.tts.model = p.model
+        s.tts.voice = p.voice
+        st.save(s)
+        return s.to_json()
+
+    # ---------------- TTS 工具 ----------------
+
+    @app.get("/api/models")
+    def models():
+        s = get_settings().get().tts
+        try:
+            ids = list_models(s.base_url, s.api_key)
+        except TtsError as e:
+            raise HTTPException(400, str(e))
+        return {"models": ids}
+
+    @app.post("/api/tts/test")
+    def tts_test(body: dict):
+        s = get_settings().get().tts
+        text = (body.get("text") or "你好，这是一段测试。").strip()
+        if not s.configured:
+            raise HTTPException(400, "请先配置 TTS 服务")
+        try:
+            audio = synthesize(
+                base=s.base_url, key=s.api_key, model=s.model, voice=s.voice,
+                text=text, read_timeout_sec=s.timeout_sec,
+                response_format="" if s.format == "auto" else s.format,
+            )
+        except TtsError as e:
+            raise HTTPException(502, str(e))
+        data = audio.data
+        if AudioMeta.is_pcm(audio.content_type) and not AudioMeta.is_wav(data):
+            data = AudioMeta.wrap_wav(audio.content_type, data)
+            media = "audio/wav"
+        elif AudioMeta.is_wav(data):
+            media = "audio/wav"
+        else:
+            media = audio.content_type or "application/octet-stream"
+        return Response(content=data, media_type=media,
+                        headers={"X-Audio-Bytes": str(len(data))})
+
+    # ---------------- 存储 ----------------
+
+    @app.get("/api/storage")
+    def storage():
+        return {"bytes": get_audio().total_bytes(), "path": get_audio().root}
+
+    @app.post("/api/storage/clear")
+    def storage_clear(body: dict):
+        scope = body.get("scope", "chunks")
+        book_id = body.get("bookId")
+        removed = get_audio().clear_chunks(book_id if scope == "book" else None)
+        return {"ok": True, "removedBytes": removed}
+
+    @app.get("/api/archives/{book_id}")
+    def archives(book_id: str):
+        return get_audio().list_archives(book_id)
+
+    @app.get("/api/archives/{book_id}/file")
+    def archive_file(book_id: str, name: str):
+        path = get_audio().archive_path(book_id, os.path.basename(name))
+        if path is None:
+            raise HTTPException(404)
+        return FileResponse(path, filename=name)
+
+    # ---------------- 静态前端 ----------------
+
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

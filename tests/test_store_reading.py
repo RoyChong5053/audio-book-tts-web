@@ -1,0 +1,129 @@
+"""store + reading：导入、进度、书签、朗读会话。"""
+
+import os
+
+import pytest
+
+from app.models import Position
+from app.reading import ReadingService, estimate_chunk_ms
+from app.store import BookStore, StoreError
+
+
+TXT = "第一章 开始\n\n第一段。第二句。\n\n第二章 结束\n\n最后一段。"
+
+
+@pytest.fixture()
+def book(store):
+    import tempfile
+
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+        f.write(TXT)
+        p = f.name
+    b = store.import_file(p, "测试.txt", "text/plain")
+    os.remove(p)
+    return b
+
+
+class TestStore:
+
+    def test_import_and_library(self, store, book):
+        lib = store.library()
+        assert len(lib) == 1
+        assert lib[0].id == book.id
+        assert lib[0].chapter_count == 2
+
+    def test_load_roundtrip(self, store, book):
+        loaded = store.load(book.id)
+        assert loaded is not None
+        assert loaded.title == book.title
+        assert len(loaded.chapters) == len(book.chapters)
+
+    def test_empty_file_rejected(self, store):
+        import tempfile
+
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("")
+            p = f.name
+        with pytest.raises(StoreError):
+            store.import_file(p, "empty.txt", "text/plain")
+        os.remove(p)
+
+    def test_progress(self, store, book):
+        store.save_progress(book.id, Position(chapter=1, sentence=0, percent=50, char_offset=3))
+        pos = store.progress(book.id)
+        assert pos.chapter == 1 and pos.percent == 50 and pos.char_offset == 3
+
+    def test_bookmarks(self, store, book):
+        b = store.add_bookmark(book.id, 0, 1, "第一章 开始", "备注")
+        assert len(store.bookmarks(book.id)) == 1
+        store.delete_bookmark(b.id)
+        assert len(store.bookmarks(book.id)) == 0
+
+    def test_delete(self, store, book):
+        store.add_bookmark(book.id, 0, 0, "t", "")
+        store.save_progress(book.id, Position())
+        store.delete(book.id)
+        assert store.load(book.id) is None
+        assert store.library() == []
+        assert store.bookmarks(book.id) == []
+
+
+class TestReading:
+
+    def _service(self, store, settings, audio):
+        s = settings.get()
+        s.tts.base_url = "http://127.0.0.1:9/v1"  # 不可达端口：测试不打真实网络
+        settings.save(s)
+        return ReadingService(store, settings, audio)
+
+    def test_open_and_state(self, store, settings, audio, book):
+        rs = self._service(store, settings, audio)
+        st = rs.open_book(book.id)
+        assert st["bookId"] == book.id
+        assert st["chunkCount"] >= 2
+        assert st["chapterIndex"] == 0
+
+    def test_play_pause(self, store, settings, audio, book):
+        rs = self._service(store, settings, audio)
+        rs.open_book(book.id)
+        st = rs.play(chapter=0, sentence=0)
+        assert st["playing"] is True
+        st = rs.pause()
+        assert st["playing"] is False
+
+    def test_report_progress_persists(self, store, settings, audio, book):
+        rs = self._service(store, settings, audio)
+        rs.open_book(book.id)
+        rs.report_progress(0, 1, 0.5, 12, 25)
+        pos = store.progress(book.id)
+        assert pos.chapter == 0 and pos.sentence == 1 and pos.char_offset == 12
+
+    def test_chunk_played_dedupes(self, store, settings, audio, book):
+        rs = self._service(store, settings, audio)
+        rs.open_book(book.id)
+        rs.play(chapter=0, sentence=0)
+        # 没有缓存音频时 chunk_played 不应崩
+        rs.chunk_played(0)
+        rs.chunk_played(0)
+        rs.pause()
+
+    def test_manifest_keys(self, store, settings, audio, book):
+        rs = self._service(store, settings, audio)
+        manifest = rs.chunk_manifest(book.id)
+        assert len(manifest) >= 2
+        assert all(len(c.key) == 40 for c in manifest)
+        # 同文本 → 同 key
+        keys = [c.key for c in manifest]
+        assert len(set(keys)) == len(keys)
+
+    def test_open_missing_book(self, store, settings, audio):
+        rs = self._service(store, settings, audio)
+        with pytest.raises(ValueError):
+            rs.open_book("nope")
+
+    def test_estimate(self):
+        assert estimate_chunk_ms.__module__ == "app.reading"
+        from app.models import SpeechChunk
+
+        c = SpeechChunk(0, 0, 0, 80, 0, 2)
+        assert estimate_chunk_ms(c) == 80 * 90

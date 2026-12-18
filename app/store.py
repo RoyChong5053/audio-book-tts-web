@@ -1,0 +1,232 @@
+"""书库存储：索引 / 导入 / 进度 / 书签。
+
+移植自 Android 版 book/BookStore.kt。SharedPreferences → JSON 文件：
+  books/<id>.json     解析后的正文（章节 + 句子区间）
+  sources/<id>.<ext>  原始文件，便于以后重新解析
+  covers/<id>.img     封面
+  books/index.json    轻量索引（不加载正文就能显示书架）
+  progress.json       每本书的播放进度
+  bookmarks.json      书签
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import threading
+import time
+
+from . import parser as book_parser
+from .models import Book, BookInfo, Bookmark, Position, new_id, time_ms
+from .settings import data_dir
+
+
+class StoreError(Exception):
+    pass
+
+
+class BookStore:
+
+    def __init__(self, root: str | None = None):
+        self.root = root or os.path.join(data_dir(), "audiobook")
+        self.books_dir = os.path.join(self.root, "books")
+        self.sources_dir = os.path.join(self.root, "sources")
+        self.covers_dir = os.path.join(self.root, "covers")
+        self.index_file = os.path.join(self.books_dir, "index.json")
+        self.progress_file = os.path.join(self.root, "progress.json")
+        self.bookmarks_file = os.path.join(self.root, "bookmarks.json")
+        for d in (self.books_dir, self.sources_dir, self.covers_dir):
+            os.makedirs(d, exist_ok=True)
+        # RLock：delete() 持锁时会调 _remove_progress()（也要拿锁）
+        self._lock = threading.RLock()
+
+    # ---------------- 索引 ----------------
+
+    def _read_json(self, path: str):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            return None
+
+    def _write_json(self, path: str, obj) -> None:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+        os.replace(tmp, path)
+
+    def library(self) -> list[BookInfo]:
+        raw = self._read_json(self.index_file)
+        if not isinstance(raw, list):
+            return []
+        out: list[BookInfo] = []
+        for o in raw:
+            if not isinstance(o, dict):
+                continue
+            out.append(BookInfo(
+                id=o.get("id", ""),
+                title=o.get("title") or "未命名",
+                author=o.get("author", ""),
+                format=o.get("format", ""),
+                cover_path=o.get("cover") or None,
+                chapter_count=int(o.get("chapters", 0)),
+                total_chars=int(o.get("chars", 0)),
+                added_at=int(o.get("addedAt", 0)),
+            ))
+        out.sort(key=lambda b: self._sort_key(b), reverse=True)
+        return out
+
+    def _sort_key(self, b: BookInfo) -> int:
+        p = self.progress(b.id)
+        return p.updated_at if p.updated_at > 0 else b.added_at
+
+    def _write_index(self, infos: list[BookInfo]) -> None:
+        self._write_json(self.index_file, [i.to_json() for i in infos])
+
+    # ---------------- 导入 ----------------
+
+    def import_file(self, src_path: str, name: str, mime: str = "") -> Book:
+        """同步执行；调用方放线程池。"""
+        book_id = new_id()
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else "bin"
+        source = os.path.join(self.sources_dir, f"{book_id}.{ext}")
+        shutil.copyfile(src_path, source)
+        if os.path.getsize(source) == 0:
+            os.remove(source)
+            raise StoreError("文件为空")
+        try:
+            parsed = book_parser.parse_file(source, name, mime)
+        except book_parser.ParseError as e:
+            os.remove(source)
+            raise StoreError(str(e)) from e
+        except Exception as e:
+            os.remove(source)
+            raise StoreError(f"解析失败: {e}") from e
+        if not parsed.chapters or all(not c.paragraphs for c in parsed.chapters):
+            os.remove(source)
+            raise StoreError("没有解析出文字（可能是扫描版 PDF）")
+        cover_path = None
+        if parsed.cover_bytes:
+            cover_path = os.path.join(self.covers_dir, f"{book_id}.img")
+            try:
+                with open(cover_path, "wb") as f:
+                    f.write(parsed.cover_bytes)
+            except OSError:
+                cover_path = None
+        book = parsed.to_book(book_id, name, cover_path, time_ms())
+        self.save(book)
+        return book
+
+    # ---------------- 读写正文 ----------------
+
+    def save(self, book: Book) -> None:
+        with self._lock:
+            dest = os.path.join(self.books_dir, f"{book.id}.json")
+            self._write_json(dest, book.to_json())
+            infos = [i for i in self.library() if i.id != book.id]
+            infos.insert(0, book.to_info())
+            self._write_index(infos)
+
+    def load(self, book_id: str) -> Book | None:
+        f = os.path.join(self.books_dir, f"{book_id}.json")
+        if not os.path.exists(f):
+            return None
+        o = self._read_json(f)
+        if not isinstance(o, dict):
+            return None
+        return Book.from_json(o)
+
+    def cover_file(self, book_id: str) -> str | None:
+        f = os.path.join(self.covers_dir, f"{book_id}.img")
+        return f if os.path.exists(f) else None
+
+    def source_file(self, book_id: str) -> str | None:
+        try:
+            for fn in os.listdir(self.sources_dir):
+                if fn.startswith(f"{book_id}."):
+                    return os.path.join(self.sources_dir, fn)
+        except OSError:
+            pass
+        return None
+
+    def delete(self, book_id: str) -> None:
+        with self._lock:
+            try:
+                os.remove(os.path.join(self.books_dir, f"{book_id}.json"))
+            except OSError:
+                pass
+            try:
+                for fn in os.listdir(self.sources_dir):
+                    if fn.startswith(f"{book_id}."):
+                        os.remove(os.path.join(self.sources_dir, fn))
+            except OSError:
+                pass
+            try:
+                os.remove(os.path.join(self.covers_dir, f"{book_id}.img"))
+            except OSError:
+                pass
+            self._write_index([i for i in self.library() if i.id != book_id])
+            self._remove_progress(book_id)
+            self._save_bookmarks([b for b in self.bookmarks() if b.book_id != book_id])
+
+    # ---------------- 进度 ----------------
+
+    def progress(self, book_id: str) -> Position:
+        raw = self._read_json(self.progress_file)
+        if not isinstance(raw, dict):
+            return Position()
+        o = raw.get(f"p_{book_id}")
+        if not isinstance(o, dict):
+            return Position()
+        return Position.from_json(o)
+
+    def save_progress(self, book_id: str, pos: Position) -> None:
+        with self._lock:
+            raw = self._read_json(self.progress_file)
+            if not isinstance(raw, dict):
+                raw = {}
+            pos.updated_at = time_ms()
+            raw[f"p_{book_id}"] = pos.to_json()
+            self._write_json(self.progress_file, raw)
+
+    def _remove_progress(self, book_id: str) -> None:
+        with self._lock:
+            raw = self._read_json(self.progress_file)
+            if isinstance(raw, dict) and f"p_{book_id}" in raw:
+                del raw[f"p_{book_id}"]
+                self._write_json(self.progress_file, raw)
+
+    # ---------------- 书签 ----------------
+
+    def bookmarks(self, book_id: str | None = None) -> list[Bookmark]:
+        raw = self._read_json(self.bookmarks_file)
+        if not isinstance(raw, list):
+            return []
+        out = [Bookmark.from_json(o) for o in raw if isinstance(o, dict)]
+        if book_id:
+            out = [b for b in out if b.book_id == book_id]
+        out.sort(key=lambda b: b.created_at, reverse=True)
+        return out
+
+    def _save_bookmarks(self, items: list[Bookmark]) -> None:
+        self._write_json(self.bookmarks_file, [b.to_json() for b in items])
+
+    def add_bookmark(self, book_id: str, chapter: int, sentence: int,
+                     chapter_title: str, note: str) -> Bookmark:
+        with self._lock:
+            b = Bookmark(
+                id=new_id(),
+                book_id=book_id,
+                chapter=chapter,
+                sentence=sentence,
+                chapter_title=chapter_title,
+                note=(note or "").strip(),
+                created_at=time_ms(),
+            )
+            self._save_bookmarks(self.bookmarks() + [b])
+            return b
+
+    def delete_bookmark(self, bookmark_id: str) -> None:
+        with self._lock:
+            self._save_bookmarks([b for b in self.bookmarks() if b.id != bookmark_id])
