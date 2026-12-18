@@ -61,6 +61,27 @@ def get_reading() -> ReadingService:
         return _reading
 
 
+def _int_field(body: dict, key: str, default: int = -1) -> int:
+    """宽容解析整数字段：缺失 / null / 非法值一律回退默认值（防客户端传 NaN→null）。"""
+    v = body.get(key)
+    if v is None:
+        return default
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _float_field(body: dict, key: str, default: float = 0.0) -> float:
+    v = body.get(key)
+    if v is None:
+        return default
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="听书 · AudioBook Web")
     register_routes(app)
@@ -146,8 +167,8 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/api/bookmarks")
     def add_bookmark(body: dict):
         b = get_store().add_bookmark(
-            body.get("bookId", ""), int(body.get("chapter", 0)),
-            int(body.get("sentence", 0)), body.get("chapterTitle", ""),
+            body.get("bookId", ""), _int_field(body, "chapter", 0),
+            _int_field(body, "sentence", 0), body.get("chapterTitle", ""),
             body.get("note", ""),
         )
         return b.to_json()
@@ -197,9 +218,9 @@ def register_routes(app: FastAPI) -> None:
         try:
             return get_reading().open_book(
                 book_id,
-                chapter=int(body.get("chapter", -1)),
-                sentence=int(body.get("sentence", -1)),
-                char_offset=int(body.get("charOffset", -1)),
+                chapter=_int_field(body, "chapter"),
+                sentence=_int_field(body, "sentence"),
+                char_offset=_int_field(body, "charOffset"),
             )
         except ValueError as e:
             raise HTTPException(404, str(e))
@@ -208,9 +229,9 @@ def register_routes(app: FastAPI) -> None:
     def play(body: dict):
         try:
             return get_reading().play(
-                chapter=int(body.get("chapter", -1)),
-                sentence=int(body.get("sentence", -1)),
-                char_offset=int(body.get("charOffset", -1)),
+                chapter=_int_field(body, "chapter"),
+                sentence=_int_field(body, "sentence"),
+                char_offset=_int_field(body, "charOffset"),
             )
         except ValueError as e:
             raise HTTPException(400, str(e))
@@ -227,13 +248,13 @@ def register_routes(app: FastAPI) -> None:
     def report(body: dict):
         """浏览器节流上报进度 + 当前播放的 chunk。"""
         r = get_reading()
-        if "chunkIndex" in body:
-            r.chunk_played(int(body["chunkIndex"]))
+        if body.get("chunkIndex") is not None:
+            r.chunk_played(_int_field(body, "chunkIndex", 0))
         if "chapter" in body:
             r.report_progress(
-                int(body.get("chapter", 0)), int(body.get("sentence", 0)),
-                float(body.get("fraction", 0)), int(body.get("charOffset", -1)),
-                int(body.get("percent", 0)),
+                _int_field(body, "chapter", 0), _int_field(body, "sentence", 0),
+                _float_field(body, "fraction", 0.0), _int_field(body, "charOffset", -1),
+                _int_field(body, "percent", 0),
             )
         return r.state()
 

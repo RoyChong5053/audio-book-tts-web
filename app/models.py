@@ -13,6 +13,21 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
+def _int_or(v, default: int = 0) -> int:
+    """宽容转 int：None / NaN / 非法字符串回退默认值。"""
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _float_or(v, default: float = 0.0) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
 @dataclass
 class Sentence:
     """一句话在章节全文里的位置。"""
@@ -187,12 +202,12 @@ class Position:
     @staticmethod
     def from_json(o: dict) -> "Position":
         return Position(
-            chapter=int(o.get("c", 0)),
-            sentence=int(o.get("s", 0)),
-            fraction=float(o.get("f", 0)),
-            updated_at=int(o.get("t", 0)),
-            percent=int(o.get("pc", 0)),
-            char_offset=int(o.get("co", -1)),
+            chapter=_int_or(o.get("c"), 0),
+            sentence=_int_or(o.get("s"), 0),
+            fraction=_float_or(o.get("f"), 0.0),
+            updated_at=_int_or(o.get("t"), 0),
+            percent=_int_or(o.get("pc"), 0),
+            char_offset=_int_or(o.get("co"), -1),
         )
 
 

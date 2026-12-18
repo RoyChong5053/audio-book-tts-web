@@ -523,7 +523,8 @@ async function stepSentence(dir) {
   const pos = S.player.currentPosition() || currentVisualPosition();
   const ch = S.book.chapters[pos.chapter];
   if (!ch) return;
-  let s = pos.sentence + dir;
+  // currentPosition() 用 sentenceIndex，currentVisualPosition() 用 sentence，二者兼容
+  let s = (pos.sentenceIndex ?? pos.sentence) + dir;
   let chapter = pos.chapter;
   if (s < 0) {
     if (chapter > 0) { chapter--; s = S.book.chapters[chapter].sentences.length - 1; }
@@ -791,7 +792,7 @@ async function addBookmark() {
   await api.send("/api/bookmarks", "POST", {
     bookId: S.bookId,
     chapter: pos.chapter,
-    sentence: pos.sentence,
+    sentence: pos.sentenceIndex ?? pos.sentence,
     chapterTitle: ch ? ch.title : "",
     note,
   });
