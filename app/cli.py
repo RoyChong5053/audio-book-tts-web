@@ -11,7 +11,7 @@
   abook status                   打印当前状态
   abook clear                    清空音频缓存（归档保留）
 
-环境变量 AUDIOBOOK_URL 可改服务地址（默认 http://127.0.0.1:8765）。
+环境变量 AUDIOBOOK_URL 可改服务地址（默认 http://127.0.0.1:8790）。
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import sys
 import urllib.error
 import urllib.request
 
-BASE = os.environ.get("AUDIOBOOK_URL", "http://127.0.0.1:8765").rstrip("/")
+BASE = os.environ.get("AUDIOBOOK_URL", "http://127.0.0.1:8790").rstrip("/")
 
 
 def req(method: str, path: str, body: dict | None = None) -> dict | list:

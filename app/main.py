@@ -15,7 +15,7 @@ import threading
 import webbrowser
 
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = 8790
 
 
 def main() -> None:

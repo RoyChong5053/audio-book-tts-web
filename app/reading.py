@@ -91,7 +91,8 @@ class _Session:
     in_flight: set = field(default_factory=set)
     durations: dict = field(default_factory=dict)  # idx -> ms（合成完才知道真值）
     cancellers: list = field(default_factory=list)
-    lock: threading.Lock = field(default_factory=threading.Lock)
+    # RLock：_fetch_chunk 持 sess.lock 时会调 _advance_synth_index（同一把锁）
+    lock: threading.RLock = field(default_factory=threading.RLock)
 
 
 class ReadingService:

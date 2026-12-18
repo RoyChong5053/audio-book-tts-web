@@ -237,7 +237,8 @@ class SettingsStore:
 
     def __init__(self, path: str | None = None):
         self.path = path or os.path.join(data_dir(), "config.json")
-        self._lock = threading.Lock()
+        # RLock：update() 持锁时会调 get()（同一把锁）
+        self._lock = threading.RLock()
         self._settings = AppSettings()
         self.load()
 

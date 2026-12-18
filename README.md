@@ -12,10 +12,10 @@ KTV 逐字高亮，进度/书签/归档持久化。
 ./run.sh                # 首次自动建 venv、装依赖，然后启动并打开浏览器
 # 或手动：
 python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/python -m app.main --port 8765
+.venv/bin/python -m app.main --port 8790
 ```
 
-默认 `http://127.0.0.1:8765`。数据目录 `~/.local/share/audio-book-tts-web/`
+默认 `http://127.0.0.1:8790`。数据目录 `~/.local/share/audio-book-tts-web/`
 （环境变量 `AUDIOBOOK_DATA` 可改）：
 
 ```

@@ -25,7 +25,8 @@ _store: BookStore | None = None
 _settings: SettingsStore | None = None
 _audio: BookAudioStore | None = None
 _reading: ReadingService | None = None
-_init_lock = threading.Lock()
+# RLock：get_reading() 持锁时会调 get_store()/get_settings()/get_audio()（同一把锁）
+_init_lock = threading.RLock()
 
 
 def get_store() -> BookStore:
