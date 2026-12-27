@@ -45,6 +45,13 @@ audio/books/<id>/audio/<model>/  播放归档（每个播放周期一个 WAV）
 请求里**从不带 speed 参数**（audio.cpp / kokoro 会拒绝）；变速在浏览器本机做
 （0.5×–2×，Web Audio playbackRate）。
 
+## 安全说明
+
+- `GET /api/settings` 不返回明文 API key（`tts.hasKey` / 各 Profile 的 `hasKey` 代替 `key`）；
+  设置页 API Key 留空即不修改。
+- 默认 `--host 127.0.0.1`；若用 `--host 0.0.0.0` 等非回环值启动，服务会打印警告
+  （API 无鉴权，局域网可控播放/读取配置）。
+
 ## 快捷键
 
 | 键 | 功能 |

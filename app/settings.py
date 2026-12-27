@@ -146,6 +146,13 @@ class TtsProfile:
         return {"name": self.name, "base": self.base_url, "key": self.api_key,
                 "model": self.model, "voice": self.voice}
 
+    def to_public_json(self) -> dict:
+        """返回给前端/API：不含明文 key，仅 hasKey。"""
+        d = self.to_json()
+        d.pop("key", None)
+        d["hasKey"] = bool(self.api_key)
+        return d
+
     @staticmethod
     def from_json(o: dict) -> "TtsProfile":
         return TtsProfile(
@@ -205,6 +212,14 @@ class AppSettings:
             "sleepMinutes": self.sleep_minutes,
             "sleepAt": self.sleep_at,
         }
+
+    def to_public_json(self) -> dict:
+        """返回给前端/API：tts 与 profiles 不含明文 api_key，仅 hasKey。"""
+        d = self.to_json()
+        key = d["tts"].pop("api_key", "")
+        d["tts"]["hasKey"] = bool(key)
+        d["profiles"] = [p.to_public_json() for p in self.profiles]
+        return d
 
     @staticmethod
     def from_json(o: dict) -> "AppSettings":
@@ -268,9 +283,37 @@ class SettingsStore:
             os.replace(tmp, self.path)
 
     def update(self, patch: dict) -> AppSettings:
-        """部分更新：patch 是 to_json() 形态的 dict。"""
+        """部分更新：patch 是 to_json() 形态的 dict。
+
+        tts.api_key / profiles[i].key 缺失、为空串或 hasKey 等公开字段
+        不覆盖原值（前端拿不到明文 key，留空表示保留）。
+        """
         with self._lock:
             cur = json.loads(json.dumps(self._settings.to_json()))
+            patch = dict(patch)
+            tts_patch = patch.pop("tts", None)
+            if isinstance(tts_patch, dict):
+                merged = dict(cur.get("tts", {}))
+                for k, v in tts_patch.items():
+                    if k == "hasKey":
+                        continue
+                    if k == "api_key" and not v:
+                        continue
+                    merged[k] = v
+                cur["tts"] = merged
+            profiles_patch = patch.pop("profiles", None)
+            if isinstance(profiles_patch, list):
+                old_profiles = cur.get("profiles", [])
+                new_profiles = []
+                for i, p in enumerate(profiles_patch):
+                    if not isinstance(p, dict):
+                        continue
+                    p = {k: v for k, v in p.items() if k != "hasKey"}
+                    if not p.get("key") and i < len(old_profiles):
+                        p["key"] = old_profiles[i].get("key", "")
+                    new_profiles.append(p)
+                if new_profiles:
+                    cur["profiles"] = new_profiles
             cur.update(patch)
             self._settings = AppSettings.from_json(cur)
             os.makedirs(os.path.dirname(self.path), exist_ok=True)

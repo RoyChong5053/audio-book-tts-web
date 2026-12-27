@@ -47,6 +47,10 @@ def main() -> None:
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     args = ap.parse_args()
 
+    # --host 越界时（非本地回环）打印醒目警告：API 无鉴权，局域网可控播放/读配置
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"警告：--host {args.host} 将监听全网接口，API 无鉴权（局域网可控播放/读取配置）", file=sys.stderr)
+
     # 确保数据目录存在，并把配置打印到日志（不打印 key）
     from .settings import data_dir
     os.makedirs(data_dir(), exist_ok=True)

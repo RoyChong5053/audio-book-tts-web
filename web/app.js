@@ -1210,7 +1210,10 @@ function fillSettingsForm() {
   sel.value = String(s.activeProfile);
 
   $("#set-base").value = s.tts.base_url;
-  $("#set-key").value = s.tts.api_key;
+  // API key 不回传（安全）：已配置则留空并提示，未配置则为空输入框
+  const keySet = !!s.tts.hasKey;
+  $("#set-key").value = keySet ? "" : (s.tts.api_key || "");
+  $("#set-key").setAttribute("placeholder", keySet ? "已配置（留空不修改）" : "sk-...");
   $("#set-model").value = s.tts.model;
   $("#set-voice").value = s.tts.voice;
   $("#set-timeout").value = s.tts.timeout_sec;

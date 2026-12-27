@@ -321,12 +321,12 @@ def register_routes(app: FastAPI) -> None:
 
     @app.get("/api/settings")
     def get_settings_route():
-        return get_settings().get().to_json()
+        return get_settings().get().to_public_json()
 
     @app.put("/api/settings")
     def put_settings(patch: dict):
         s = get_settings().update(patch)
-        return s.to_json()
+        return s.to_public_json()
 
     @app.get("/api/meta")
     def meta():
@@ -343,7 +343,7 @@ def register_routes(app: FastAPI) -> None:
     @app.get("/api/profiles")
     def list_profiles():
         s = get_settings().get()
-        return {"profiles": [p.to_json() for p in s.profiles], "active": s.active_profile}
+        return {"profiles": [p.to_public_json() for p in s.profiles], "active": s.active_profile}
 
     @app.post("/api/profiles")
     def add_profile(body: dict):
@@ -351,7 +351,7 @@ def register_routes(app: FastAPI) -> None:
         s = st.get()
         s.profiles.append(TtsProfile.from_json(body))
         st.save(s)
-        return {"profiles": [p.to_json() for p in s.profiles], "active": s.active_profile}
+        return {"profiles": [p.to_public_json() for p in s.profiles], "active": s.active_profile}
 
     @app.put("/api/profiles/{idx}")
     def update_profile(idx: int, body: dict):
@@ -359,9 +359,13 @@ def register_routes(app: FastAPI) -> None:
         s = st.get()
         if not (0 <= idx < len(s.profiles)):
             raise HTTPException(404)
+        # 前端拿不到 key（公开 JSON），key 字段缺失/为空时保留原值
+        body = dict(body)
+        if "key" not in body or not body["key"]:
+            body["key"] = s.profiles[idx].api_key
         s.profiles[idx] = TtsProfile.from_json(body)
         st.save(s)
-        return {"profiles": [p.to_json() for p in s.profiles], "active": s.active_profile}
+        return {"profiles": [p.to_public_json() for p in s.profiles], "active": s.active_profile}
 
     @app.delete("/api/profiles/{idx}")
     def delete_profile(idx: int):
@@ -372,7 +376,7 @@ def register_routes(app: FastAPI) -> None:
         s.profiles.pop(idx)
         s.active_profile = max(0, min(s.active_profile, len(s.profiles) - 1))
         st.save(s)
-        return {"profiles": [p.to_json() for p in s.profiles], "active": s.active_profile}
+        return {"profiles": [p.to_public_json() for p in s.profiles], "active": s.active_profile}
 
     @app.post("/api/profiles/{idx}/activate")
     def activate_profile(idx: int):
@@ -387,7 +391,7 @@ def register_routes(app: FastAPI) -> None:
         s.tts.model = p.model
         s.tts.voice = p.voice
         st.save(s)
-        return s.to_json()
+        return s.to_public_json()
 
     # ---------------- TTS 工具 ----------------
 

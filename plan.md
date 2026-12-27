@@ -146,7 +146,7 @@
 - **修法**：error 时 buffer-status 区显示「重试」按钮，点击重新 `playFrom` 当前位置（或重新 fetch 当前 chunk）。
 - **验证**：断网→播放→报错→恢复网络→点重试能续播。
 
-### 3.7 api_key 明文回传 + --host 安全警告 🟡
+### 3.7 api_key 明文回传 + --host 安全警告 🟡 ✅已完成
 - **位置**：`app/settings.py:190` `to_json()` 含 `api_key`；`GET /api/settings` 回传明文；`app/main.py:45` `--host` 可绑 0.0.0.0 无鉴权。
 - **修法**：
   1. `GET /api/settings` 返回 `tts.hasKey: true/false` 替代明文 key（前端设置页 key 输入框 placeholder 显示「已配置」，留空=不改）；`PUT` 时 key 为空串则保留原值。
@@ -224,3 +224,4 @@
 | 2026-12-27 | 3.4 导入加载提示（大小/耗时/大文件说明）+ accept 补 xhtml | 0c79b77 |
 | 2026-12-27 | 3.5 主题跟随系统（theme=auto） | aec78b0 |
 | 2026-12-27 | 3.6 缓冲失败重试按钮 + player 统一失败处理 | 32ab6ff |
+| 2026-12-27 | 3.7 api_key 明文回传 + --host 安全警告 | （见 git log） |
