@@ -91,7 +91,7 @@
 
 ## 阶段 2 · 功能缺口（后端已做、前端没接）
 
-### 2.1 归档文件 UI 🔴（最明显的半成品）
+### 2.1 归档文件 UI 🔴（最明显的半成品） ✅已完成
 - **现状**：后端 `app/api.py:406-415` 已有 `GET /api/archives/{book_id}`（列表：model/name/size/mtime）和 `GET /api/archives/{book_id}/file?name=`（下载）；`SessionArchive` 每次播放周期落盘 WAV/压缩文件。但前端 **零调用**（grep `archives` 在 web/ 无结果）。
 - **修法**：
   1. 阅读器 header 加「归档」按钮（或书架卡片菜单），弹侧边面板/弹窗列出本书归档。
@@ -99,11 +99,11 @@
   3. 后端补删除端点（`audio_store.py` 加 `delete_archive(book_id, name)`，注意 basename 防穿越）。
 - **验证**：播放一段→暂停→归档面板能看到新文件并能播放/下载/删除。
 
-### 2.2 书架搜索 🟠
+### 2.2 书架搜索 🟠 ✅已完成
 - **修法**：书架 header 加搜索框（`<input>`），前端过滤 `S.library`（按 title/author 包含匹配，大小写不敏感），重渲染 grid。数据已全在内存，无需后端。Esc 清空。
 - **验证**：多本书时输入关键字即时过滤。
 
-### 2.3 书籍编辑 / 重新解析 🟠
+### 2.3 书籍编辑 / 重新解析 🟠 ✅已完成
 - **现状**：书名来自文件名，不能改；`sources/<id>.<ext>` 留着原文件「便于以后重新解析」但无入口（`store.py:166 source_file` 已有）。
 - **修法**：
   1. 后端：`PATCH /api/book/{id}`（改 title/author）；`POST /api/book/{id}/reparse`（从 source_file 重新解析，重建 chapters，**保留进度/书签/ID**，清 chunk 缓存可选）。
@@ -213,3 +213,7 @@
 | 2026-12-27 | 1.4 chunk_manifest 读盘优化（list_cached 只读 meta） | 7f6e17c |
 | 2026-12-27 | 1.5 书签暂停时点击不定位 → 补 else 分支 | 06ca014 |
 | 2026-12-27 | 1.6 library() 排序读盘 → _progress_raw 缓存 | a07eef0 |
+| 2026-12-27 | 1.7 KTV 高亮复用 span/textNode | 7960efb |
+| 2026-12-27 | 2.1 归档 UI（侧栏列表/试听/下载/删除 + DELETE 端点） | a8596f5 |
+| 2026-12-27 | 2.2 书架搜索（书名/作者过滤 + / 聚焦） | dd46e1f |
+| 2026-12-27 | 2.3 书籍编辑 + 重新解析（PATCH/reparse + 编辑弹窗） | 85ed77a |
