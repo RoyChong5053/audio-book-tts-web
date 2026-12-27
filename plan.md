@@ -141,7 +141,7 @@
 - **修法**：设置加「跟随系统」主题选项（第 5 个 theme id=`auto`）；`applyTheme` 里若 `auto` 则按 `matchMedia("(prefers-color-scheme: light)")` 选 paper/dark；监听 change 事件实时切换。后端 THEMES 加 auto 项或前端特判。
 - **验证**：切系统主题页面跟随。
 
-### 3.6 缓冲失败「重试」按钮 🟡
+### 3.6 缓冲失败「重试」按钮 🟡 ✅已完成
 - **现状**：`player.js` `fetchChunk` 重试 3 次后 emit error，只 toast（`app.js:1252`），用户得手动切章才能重试。
 - **修法**：error 时 buffer-status 区显示「重试」按钮，点击重新 `playFrom` 当前位置（或重新 fetch 当前 chunk）。
 - **验证**：断网→播放→报错→恢复网络→点重试能续播。
@@ -223,3 +223,4 @@
 | 2026-12-27 | 3.3 书架卡片「继续收听」高亮与角标 | 88c7551 |
 | 2026-12-27 | 3.4 导入加载提示（大小/耗时/大文件说明）+ accept 补 xhtml | 0c79b77 |
 | 2026-12-27 | 3.5 主题跟随系统（theme=auto） | aec78b0 |
+| 2026-12-27 | 3.6 缓冲失败重试按钮 + player 统一失败处理 | 32ab6ff |
