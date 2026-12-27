@@ -8,6 +8,7 @@ import tempfile
 import threading
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -105,7 +106,10 @@ def register_routes(app: FastAPI) -> None:
             while chunk := await file.read(1 << 20):
                 tmp.write(chunk)
         try:
-            book = get_store().import_file(tmp_path, name, file.content_type or "")
+            # 解析是同步 CPU/IO 密集操作（大 PDF/EPUB 可达数十秒），
+            # 必须丢进线程池，否则阻塞 event loop 令所有请求（轮询/播放控制）卡死。
+            book = await run_in_threadpool(
+                get_store().import_file, tmp_path, name, file.content_type or "")
         except StoreError as e:
             raise HTTPException(400, str(e))
         finally:
@@ -113,9 +117,9 @@ def register_routes(app: FastAPI) -> None:
                 os.remove(tmp_path)
             except OSError:
                 pass
-        # 打开并预取，跟手机 App「导入后即可听」一致
+        # 打开并预取，跟手机 App「导入后即可听」一致（同样放线程池）
         try:
-            get_reading().open_book(book.id)
+            await run_in_threadpool(get_reading().open_book, book.id)
         except Exception:
             pass
         return book.to_info().to_json()
