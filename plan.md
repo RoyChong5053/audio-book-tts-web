@@ -45,24 +45,24 @@
 
 ## 阶段 1 · Bug / 性能修复（最高优先）
 
-### 1.1 `/api/import` 阻塞事件循环 🔴
+### 1.1 `/api/import` 阻塞事件循环 🔴 ✅已完成
 - **位置**：`app/api.py:99` `async def import_book`
 - **问题**：声明为 `async`，但 `get_store().import_file()` 是同步 CPU/IO 密集（大 PDF/EPUB 解析几秒~几十秒），阻塞整个 event loop，期间所有请求（状态轮询、播放控制）卡死。
 - **修法**：把解析放进线程池——改成普通 `def`（FastAPI 自动丢线程池），或保留 async 但用 `fastapi.concurrency.run_in_threadpool` 包裹 `import_file` + `open_book`。`/api/import-path`（`api.py:196`）已是 `def`，没问题。
 - **验证**：导入大文件时另开请求 `/api/state` 应不卡。
 
-### 1.2 `/api/state` 每 2 秒 os.walk 整个音频目录 🔴
+### 1.2 `/api/state` 每 2 秒 os.walk 整个音频目录 🔴 ✅已完成
 - **位置**：`app/reading.py:160`（`"cacheBytes": self.audio.total_bytes()`）→ `app/audio_store.py:218` `total_bytes()` 遍历整棵 audio 树。前端 `web/app.js:717` 每 2s 轮询一次 `/api/state`。
 - **问题**：缓存几 GB / 几千文件时，每次轮询都全量遍历文件系统，拖慢响应、抖动磁盘。
 - **修法**：`BookAudioStore` 里缓存 `total_bytes`（带 TTL，如 30s，或写操作时失效）；或 `state()` 不再返回 cacheBytes，前端只在设置页用 `/api/storage` 真算。推荐：加缓存 + 失效钩子（put/clear_chunks 时清缓存）。
 - **验证**：`/api/state` 响应时间稳定；多 book 大缓存下无磁盘抖动。
 
-### 1.3 书架进度 N+1 请求 🟠
+### 1.3 书架进度 N+1 请求 🟠 ✅已完成
 - **位置**：`web/app.js:216` `loadProgresses()`——对每本书发一个 `GET /api/progress/{id}`（最多 60 并发）；服务端每次又全量读 `progress.json`（`app/store.py:197`）。
 - **修法**：后端加批量端点 `GET /api/progress`（一次读 progress.json 返回 `{bookId: Position}`）；前端 `loadProgresses` 改调一次。顺带 `store.library()` 排序复用同一次读取（见 1.6）。
 - **验证**：书架加载请求数从 N+1 降到 1~2。
 
-### 1.4 `chunk_manifest` 每块读 3 个文件 + 全量读音频字节 🔴
+### 1.4 `chunk_manifest` 每块读 3 个文件 + 全量读音频字节 🔴 ✅已完成
 - **位置**：`app/reading.py:175-208` `chunk_manifest()`：每块调 `self.audio.get(book_id, key)`（`audio_store.py:174`：exists×2 + **把整个 .audio 读进内存**）+ `self._cached_duration()`（`reading.py:485`：再读一次 .json）。
 - **问题**：1000 块的书 = 3000 次文件操作 + 上百 MB 读盘。打开书/换章都触发。
 - **修法**：
@@ -71,18 +71,18 @@
   3. 未命中块 duration 用 `estimate_chunk_ms`。
 - **验证**：打开大书 manifest 耗时显著下降；`tests/test_audio_store.py` 补 list_cached_keys/get_meta 用例。
 
-### 1.5 书签点击（暂停/未播放时）不定位 🟡
+### 1.5 书签点击（暂停/未播放时）不定位 🟡 ✅已完成
 - **位置**：`web/app.js:779-784` `refreshBookmarks()` 里 `ch.onclick`：只有 `if (wasPlaying) startPlayback(...)`，无 else 分支。
 - **问题**：暂停/未播放时点书签只 `renderChapter` 切章，不跳到书签句、不调 `/api/open`，与 `seekToPercent`（`app.js:564`，有 else 分支）行为不一致。
 - **修法**：仿照 `seekToPercent` 的 else 分支——未播放时：`api.send("/api/open", {bookId, chapter:b.c, sentence:b.s})` + `markReadUpTo(b.s)` + 高亮当前句 + `autoScrollTo` + 更新 `S.lastSentence/S.lastHighlight`。
 - **验证**：暂停时点书签应跳到对应句并高亮。
 
-### 1.6 `library()` 排序每本书重读整个 progress.json 🟡
+### 1.6 `library()` 排序每本书重读整个 progress.json 🟡 ✅已完成
 - **位置**：`app/store.py:102` `_sort_key()` 对每本调 `self.progress(b.id)`，每次都 `_read_json(self.progress_file)` 全量读文件（`store.py:198`）。
 - **修法**：`library()` 里读一次 progress.json 成 dict，传给排序键函数；或 `progress()` 内部加进程内缓存（progress.json mtime 变化才重读）。推荐后者，`save_progress/_remove_progress` 时失效。
 - **验证**：`/api/library` 在大书架下文件读取次数 = 1。
 
-### 1.7 KTV 高亮每帧重建 DOM 🟢
+### 1.7 KTV 高亮每帧重建 DOM 🟢 ✅已完成
 - **位置**：`web/app.js:404-414` `onHighlight()`：hotIdx 变化时 `p.textContent = ""` 销毁全部子节点再重建 span + textNode。
 - **修法**：复用已有 `.hot-part` span——若存在只改 `span.textContent` 和尾随 textNode 的 `nodeValue`，避免销毁重建。注意换句时（`app.js:386-397`）已有展平逻辑，保留。
 - **验证**：播放时长句高亮流畅，无闪烁。
@@ -206,4 +206,10 @@
 
 | 日期 | 项 | commit |
 |---|---|---|
-| 2026-12-27 | 阶段0：建仓 + plan.md | （待 commit） |
+| 2026-12-27 | 阶段0：建仓 + plan.md | 80412d8 |
+| 2026-12-27 | 1.1 import 阻塞 event loop → 线程池 | 33d6c59 |
+| 2026-12-27 | 1.2 state 轮询 os.walk → total_bytes TTL 缓存 | 16a74cc |
+| 2026-12-27 | 1.3 书架进度 N+1 → 批量端点 /api/progress | 199eff9 |
+| 2026-12-27 | 1.4 chunk_manifest 读盘优化（list_cached 只读 meta） | 7f6e17c |
+| 2026-12-27 | 1.5 书签暂停时点击不定位 → 补 else 分支 | 06ca014 |
+| 2026-12-27 | 1.6 library() 排序读盘 → _progress_raw 缓存 | a07eef0 |
