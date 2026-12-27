@@ -320,6 +320,9 @@ class BookAudioStore:
         return out
 
     def archive_path(self, book_id: str, name: str) -> str | None:
+        name = os.path.basename(name or "")
+        if not name or name in (".", ".."):
+            return None
         base = os.path.join(self.root, "books", book_id, "audio")
         if not os.path.isdir(base):
             return None
@@ -328,6 +331,24 @@ class BookAudioStore:
             if os.path.isfile(p):
                 return p
         return None
+
+    def delete_archive(self, book_id: str, name: str) -> bool:
+        """删除单个归档文件（只接受 basename，限制在本书 audio/ 一层 model 目录内）。"""
+        path = self.archive_path(book_id, name)
+        if path is None:
+            return False
+        try:
+            os.remove(path)
+        except OSError:
+            return False
+        try:
+            parent = os.path.dirname(path)
+            if not os.listdir(parent):
+                os.rmdir(parent)
+        except OSError:
+            pass
+        self._invalidate_bytes_cache()
+        return True
 
     def new_archive(self, book_id: str, model: str, label: str, info: AudioInfo) -> "SessionArchive":
         d = self.archive_dir(book_id, model)

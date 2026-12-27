@@ -21,6 +21,7 @@
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 3.5h10V21l-5-4.2L7 21V3.5z"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 4.5h16v4H4zM5.5 8.5v11h13v-11M10 13h4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5.5v13L8.5 12 18 5.5zM6.5 5.5v13"/></symbol>
@@ -75,6 +76,7 @@
     <div class="reader-actions">
       <button class="btn icon" id="btn-toc" title="目录 (o)"><svg class="ic"><use href="#i-menu"/></svg></button>
       <button class="btn icon" id="btn-bookmarks" title="书签 (b)"><svg class="ic"><use href="#i-bookmark"/></svg></button>
+      <button class="btn icon" id="btn-archives" title="播放归档"><svg class="ic"><use href="#i-archive"/></svg></button>
       <button class="btn icon" id="btn-sleep" title="睡眠定时"><svg class="ic"><use href="#i-moon"/></svg><span id="sleep-left" class="sleep-left"></span></button>
       <button class="btn icon" id="btn-reader-settings" title="设置"><svg class="ic"><use href="#i-gear"/></svg></button>
     </div>
@@ -92,6 +94,10 @@
         <button class="btn primary" id="bookmark-add-btn">添加书签</button>
       </div>
       <div id="bookmark-list" class="bookmark-list"></div>
+    </aside>
+    <aside id="archive-panel" class="side-panel" hidden>
+      <div class="panel-head">归档<button class="btn icon" id="archive-close" title="关闭"><svg class="ic"><use href="#i-close"/></svg></button></div>
+      <div id="archive-list" class="archive-list"></div>
     </aside>
     <main id="reader-content" class="reader-content"></main>
   </div>

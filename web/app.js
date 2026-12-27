@@ -315,6 +315,8 @@ function closeBook() {
   $("#shelf").hidden = false;
   $("#toc-panel").hidden = true;
   $("#bookmark-panel").hidden = true;
+  $("#archive-panel").hidden = true;
+  stopArchivePreview();
   // 书架浮层记录最后收听位置（持久化，刷新后仍在）
   if (S.book && S.bookId) {
     const s = S.lastSentence >= 0 ? S.lastSentence : 0;
@@ -474,6 +476,7 @@ async function togglePlay() {
   }
   if (p.paused) {
     await api.send("/api/play", "POST", {});
+    stopArchivePreview();
     await p.resume();
     updatePlayerBar();
     return;
@@ -499,6 +502,7 @@ function currentVisualPosition() {
 
 async function startPlayback(chapter, sentence, charOffset) {
   if (!S.book) return;
+  stopArchivePreview();
   try {
     await api.send("/api/play", "POST", { chapter, sentence, charOffset });
   } catch (e) { toast(e.message, true); }
@@ -841,6 +845,96 @@ async function addBookmark() {
   $("#bookmark-note").value = "";
   toast("已加书签");
   refreshBookmarks();
+}
+
+/* ---------------- 归档（播放/暂停周期自动落盘的 WAV 等） ---------------- */
+
+function stopArchivePreview() {
+  $$("#archive-list audio").forEach((x) => x.pause());
+}
+
+async function refreshArchives() {
+  const list = $("#archive-list");
+  list.innerHTML = "";
+  if (!S.bookId) return;
+  const bid = encodeURIComponent(S.bookId);
+  let items = [];
+  try {
+    items = await api.get(`/api/archives/${bid}`);
+  } catch (e) {
+    list.innerHTML = `<div class="archive-empty">加载归档失败：${e.message}</div>`;
+    return;
+  }
+  if (!items.length) {
+    list.innerHTML = '<div class="archive-empty">暂无归档。播放并暂停/停止后会自动按模型保存为 WAV 等音频文件。</div>';
+    return;
+  }
+  for (const a of items) {
+    const el = document.createElement("div");
+    el.className = "archive-item";
+    const name = document.createElement("div");
+    name.className = "ar-name";
+    name.textContent = a.name;
+    el.appendChild(name);
+    const meta = document.createElement("div");
+    meta.className = "ar-meta";
+    const d = new Date(a.mtime);
+    const ts = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    meta.textContent = `${a.model} · ${fmtBytes(a.size)} · ${ts}`;
+    el.appendChild(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "ar-actions";
+    let audio = null;
+    const playBtn = document.createElement("button");
+    playBtn.className = "btn ghost";
+    playBtn.textContent = "试听";
+    playBtn.onclick = () => {
+      // 同一时刻只保留一个试听器
+      list.querySelectorAll("audio.ar-audio").forEach((x) => {
+        if (x !== audio) { x.pause(); x.hidden = true; }
+      });
+      if (!audio) {
+        audio = document.createElement("audio");
+        audio.className = "ar-audio";
+        audio.controls = true;
+        audio.preload = "auto";
+        audio.src = `/api/archives/${bid}/file?name=${encodeURIComponent(a.name)}&inline=1`;
+        audio.addEventListener("play", () => {
+          // 试听归档时暂停主朗读，避免两路声音
+          if (S.player.playing && !S.player.paused) togglePlay();
+        });
+        el.appendChild(audio);
+      }
+      audio.hidden = false;
+      if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+    };
+    actions.appendChild(playBtn);
+
+    const dl = document.createElement("a");
+    dl.className = "btn ghost";
+    dl.textContent = "下载";
+    dl.href = `/api/archives/${bid}/file?name=${encodeURIComponent(a.name)}`;
+    dl.download = a.name;
+    actions.appendChild(dl);
+
+    const del = document.createElement("button");
+    del.className = "btn ghost ar-del";
+    del.textContent = "删除";
+    del.onclick = async () => {
+      if (!confirm(`删除归档「${a.name}」？`)) return;
+      try {
+        await api.send(`/api/archives/${bid}/file?name=${encodeURIComponent(a.name)}`, "DELETE");
+        toast("已删除归档");
+        refreshArchives();
+      } catch (e) {
+        toast(e.message || "删除失败", true);
+      }
+    };
+    actions.appendChild(del);
+    el.appendChild(actions);
+    list.appendChild(el);
+  }
 }
 
 /* ---------------- 睡眠定时 ---------------- */
@@ -1212,6 +1306,8 @@ function bindKeyboard() {
       case "Escape":
         $("#toc-panel").hidden = true;
         $("#bookmark-panel").hidden = true;
+        $("#archive-panel").hidden = true;
+        stopArchivePreview();
         break;
     }
   });
@@ -1379,11 +1475,13 @@ async function init() {
 
   // 进度条点击/拖动跳转的绑定见 init() 开头的 pointer 事件
 
-  // 目录 / 书签
+  // 目录 / 书签 / 归档
   $("#btn-toc").onclick = () => {
     const panel = $("#toc-panel");
     panel.hidden = !panel.hidden;
     $("#bookmark-panel").hidden = true;
+    $("#archive-panel").hidden = true;
+    stopArchivePreview();
     if (!panel.hidden) renderToc();
   };
   $("#toc-close").onclick = () => { $("#toc-panel").hidden = true; };
@@ -1391,10 +1489,23 @@ async function init() {
     const panel = $("#bookmark-panel");
     panel.hidden = !panel.hidden;
     $("#toc-panel").hidden = true;
+    $("#archive-panel").hidden = true;
+    stopArchivePreview();
     if (!panel.hidden) refreshBookmarks();
   };
   $("#bookmark-close").onclick = () => { $("#bookmark-panel").hidden = true; };
   $("#bookmark-add-btn").onclick = addBookmark;
+  $("#btn-archives").onclick = () => {
+    const panel = $("#archive-panel");
+    panel.hidden = !panel.hidden;
+    $("#toc-panel").hidden = true;
+    $("#bookmark-panel").hidden = true;
+    if (!panel.hidden) refreshArchives();
+  };
+  $("#archive-close").onclick = () => {
+    $("#archive-panel").hidden = true;
+    stopArchivePreview();
+  };
 
   // 睡眠
   $("#btn-sleep").onclick = () => {

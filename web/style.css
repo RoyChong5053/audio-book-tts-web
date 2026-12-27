@@ -263,6 +263,19 @@ input[type="range"] { accent-color: var(--accent); }
 .bookmark-add { padding: 10px 14px; display: flex; gap: 8px; border-bottom: 1px solid var(--field-border); }
 .bookmark-add input { flex: 1; min-width: 0; }
 
+/* 归档面板 */
+.archive-list { overflow-y: auto; flex: 1; padding: 6px 0; }
+.archive-empty { color: var(--dim); font-size: 12.5px; padding: 14px; line-height: 1.6; }
+.archive-item { padding: 10px 14px; border-bottom: 1px solid var(--field-bg); font-size: 13px; }
+.archive-item .ar-name { color: var(--text); font-weight: 600; font-size: 12.5px; word-break: break-all; }
+.archive-item .ar-meta { color: var(--dim); margin-top: 3px; font-size: 12px; }
+.archive-item .ar-actions { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+.archive-item .ar-actions .btn { padding: 4px 10px; font-size: 12px; }
+.archive-item .ar-actions a.btn { text-decoration: none; }
+.archive-item .ar-actions .ar-del { color: var(--dim); }
+.archive-item .ar-actions .ar-del:hover { color: #f87171; border-color: #f87171; }
+.archive-item audio.ar-audio { width: 100%; margin-top: 8px; height: 32px; }
+
 /* 底部播放条 */
 .player-bar {
   background: var(--panel);

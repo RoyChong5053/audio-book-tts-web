@@ -1,5 +1,6 @@
 """audio_store：chunk 缓存 / WAV 包装 / 归档。"""
 
+import os
 import struct
 
 from app.audio_store import AudioMeta, BookAudioStore, ChunkMeta, safe_name
@@ -112,6 +113,35 @@ class TestArchive:
         a1 = audio.new_archive("bid", "m", "t", info)
         a2 = audio.new_archive("bid", "m", "t", info)
         assert a1.path != a2.path
+
+    def test_list_and_delete_archive(self, audio):
+        import os
+        info = AudioMeta.inspect("audio/pcm;rate=24000;channels=1", pcm())
+        arch = audio.new_archive("bid", "m", "t", info)
+        arch.append("audio/pcm;rate=24000;channels=1", pcm(0.05))
+        arch.close()
+        items = audio.list_archives("bid")
+        assert len(items) == 1
+        assert items[0]["model"] == "m"
+        name = os.path.basename(arch.path)
+        assert items[0]["name"] == name
+        assert items[0]["size"] > 0
+        assert audio.archive_path("bid", name) == arch.path
+        assert audio.delete_archive("bid", name) is True
+        assert audio.list_archives("bid") == []
+        assert not os.path.exists(arch.path)
+        assert audio.delete_archive("bid", name) is False
+
+    def test_archive_path_rejects_traversal(self, audio):
+        info = AudioMeta.inspect("audio/pcm;rate=24000;channels=1", pcm())
+        arch = audio.new_archive("bid", "m", "t", info)
+        arch.close()
+        # 带目录前缀时只取 basename（不会跳出归档目录）
+        assert audio.archive_path("bid", "../../m/" + os.path.basename(arch.path)) == arch.path
+        assert audio.archive_path("bid", "../../../../etc/passwd") is None
+        assert audio.archive_path("bid", "") is None
+        assert audio.archive_path("bid", "..") is None
+        assert audio.delete_archive("bid", "../../../../etc/passwd") is False
 
 
 class TestSafeName:

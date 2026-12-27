@@ -417,11 +417,20 @@ def register_routes(app: FastAPI) -> None:
         return get_audio().list_archives(book_id)
 
     @app.get("/api/archives/{book_id}/file")
-    def archive_file(book_id: str, name: str):
+    def archive_file(book_id: str, name: str, inline: int = 0):
         path = get_audio().archive_path(book_id, os.path.basename(name))
         if path is None:
             raise HTTPException(404)
+        if inline:
+            # 内联播放用：不设 attachment，媒体类型按后缀推断
+            return FileResponse(path)
         return FileResponse(path, filename=name)
+
+    @app.delete("/api/archives/{book_id}/file")
+    def archive_delete(book_id: str, name: str):
+        if not get_audio().delete_archive(book_id, name):
+            raise HTTPException(404)
+        return {"ok": True}
 
     # ---------------- 静态前端 ----------------
 
