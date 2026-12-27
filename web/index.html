@@ -45,7 +45,7 @@
       <button id="btn-import" class="btn primary">导入书籍</button>
       <button id="btn-settings" class="btn ghost" title="设置"><svg class="ic"><use href="#i-gear"/></svg></button>
       <input type="file" id="file-input" multiple aria-label="导入书籍文件"
-             accept=".txt,.md,.markdown,.html,.htm,.epub,.pdf,text/plain,text/html,application/epub+zip,application/pdf">
+             accept=".txt,.md,.markdown,.html,.htm,.xhtml,.epub,.pdf,text/plain,text/html,application/epub+zip,application/pdf">
     </div>
   </header>
   <div id="book-grid" class="book-grid"></div>
@@ -297,7 +297,7 @@
 </div>
 
 <div id="toast" class="toast" hidden></div>
-<div id="loading-overlay" class="loading-overlay" hidden><div class="loading-box" id="loading-text">导入中…</div></div>
+<div id="loading-overlay" class="loading-overlay" hidden><div class="loading-box"><div id="loading-text">导入中…</div><div id="loading-sub" class="loading-sub"></div></div></div>
 
 <script src="/player.js"></script>
 <script src="/app.js"></script>

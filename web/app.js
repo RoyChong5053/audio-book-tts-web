@@ -80,11 +80,29 @@ function toast(msg, isErr = false, ms = 3200) {
   S.toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
 
-function showLoading(text) {
+let loadingTimer = 0;
+let loadingBaseSub = "";
+
+/** 显示加载遮罩；sub 为副标题，自动追加「已耗时 Ns」计时 */
+function showLoading(text, sub = "") {
   $("#loading-text").textContent = text;
+  loadingBaseSub = sub;
+  $("#loading-sub").textContent = sub;
   $("#loading-overlay").hidden = false;
+  clearInterval(loadingTimer);
+  const started = Date.now();
+  loadingTimer = setInterval(() => {
+    const sec = Math.floor((Date.now() - started) / 1000);
+    if (sec <= 0) return;
+    const subEl = $("#loading-sub");
+    if (subEl) subEl.textContent = `${loadingBaseSub ? loadingBaseSub + " · " : ""}已耗时 ${sec}s`;
+  }, 1000);
 }
-function hideLoading() { $("#loading-overlay").hidden = true; }
+function hideLoading() {
+  clearInterval(loadingTimer);
+  loadingTimer = 0;
+  $("#loading-overlay").hidden = true;
+}
 
 function fmtBytes(n) {
   if (n >= 1 << 30) return (n / (1 << 30)).toFixed(2) + " GB";
@@ -318,7 +336,7 @@ async function saveBookEdit() {
 async function reparseBook(info) {
   if (!info) return;
   if (!confirm(`用原始文件重新解析《${info.title}》的正文？\n进行中的播放会话会被重置，进度和书签保留。`)) return;
-  showLoading("重新解析中…");
+  showLoading("重新解析中…", "大文件可能需要数十秒");
   try {
     const updated = await api.send(`/api/book/${info.id}/reparse`, "POST", {});
     $("#book-edit-modal").hidden = true;
@@ -342,12 +360,14 @@ async function importFiles(files) {
     /\.(txt|md|markdown|html?|xhtml|epub|pdf)$/i.test(f.name));
   if (!list.length) { toast("不支持的文件类型", true); return; }
   S.importing += list.length;
-  showLoading(list.length > 1 ? `导入中… 0/${list.length}` : `导入中… ${list[0].name}`);
   let ok = 0;
   for (let i = 0; i < list.length; i++) {
     const f = list[i];
-    $("#loading-text").textContent = list.length > 1
-      ? `导入中… ${i + 1}/${list.length}：${f.name}` : `导入中… ${f.name}`;
+    const label = list.length > 1
+      ? `导入中 ${i + 1}/${list.length}：${f.name}` : `导入中：${f.name}`;
+    const big = f.size >= 2 * (1 << 20) || /\.(pdf|epub)$/i.test(f.name);
+    const hint = big ? "大文件解析可能需要数十秒，请稍候" : "解析中";
+    showLoading(label, `${fmtBytes(f.size)} · ${hint}`);
     try {
       const info = await api.upload("/api/import", f);
       ok++;
