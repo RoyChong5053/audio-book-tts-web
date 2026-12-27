@@ -225,6 +225,35 @@ class BookAudioStore:
         except OSError:
             pass
 
+    def list_cached(self, book_id: str) -> dict[str, dict]:
+        """一次 listdir 列出本书全部「完整缓存」chunk：key → meta dict。
+
+        只读 .json（小文件），绝不读 .audio（大文件）——chunk_manifest 只需
+        cached 标记/时长/类型，不需要音频字节（见 plan.md 1.4）。
+        完整 = .audio 与 .json 同时存在（与 get() 的判定一致）。
+        """
+        d = os.path.join(self.root, "books", book_id, "chunks")
+        try:
+            names = os.listdir(d)
+        except OSError:
+            return {}
+        audio_keys = {fn[:-6] for fn in names if fn.endswith(".audio")}
+        out: dict[str, dict] = {}
+        for fn in names:
+            if not fn.endswith(".json"):
+                continue
+            key = fn[:-5]
+            if key not in audio_keys:
+                continue
+            try:
+                with open(os.path.join(d, fn), encoding="utf-8") as f:
+                    o = json.load(f)
+                if isinstance(o, dict):
+                    out[key] = o
+            except (OSError, json.JSONDecodeError):
+                pass
+        return out
+
     def total_bytes(self, max_age: float = 30.0) -> int:
         """音频目录总字节数。默认 30s 缓存（state 轮询用）；max_age=0 强制重算（storage 页用）。"""
         with self._cache_lock:

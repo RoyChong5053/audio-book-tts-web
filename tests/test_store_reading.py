@@ -145,6 +145,29 @@ class TestReading:
         keys = [c.key for c in manifest]
         assert len(set(keys)) == len(keys)
 
+    def test_manifest_uses_cached_meta(self, store, settings, audio, book):
+        """chunk_manifest 命中缓存时用 meta 的精确时长，不读音频字节（plan.md 1.4）。"""
+        from app.audio_store import ChunkMeta
+
+        rs = self._service(store, settings, audio)
+        cfg = settings.get().tts
+        m0 = rs.chunk_manifest(book.id)  # 触发建块
+        assert all(c.cached is False for c in m0)
+        chunk = rs._chunks[0]
+        text = chunk.text(book).strip()
+        assert text
+        key = audio.chunk_key(cfg.base_url, cfg.model, cfg.voice, text)
+        data = b"\x00\x80" * 2400  # 0.05s pcm
+        audio.put(book.id, key, "audio/pcm;rate=24000;channels=1", data, ChunkMeta(
+            content_type="audio/pcm;rate=24000;channels=1", duration_ms=777,
+            sample_rate=24000, channels=1, bits=16, pcm=True,
+            chapter_index=chunk.chapter_index, index_in_chapter=chunk.index_in_chapter,
+            start_char=chunk.start_char, end_char=chunk.end_char))
+        m1 = rs.chunk_manifest(book.id)[0]
+        assert m1.cached is True
+        assert m1.duration_ms == 777  # meta 精确时长优先于字数估算
+        assert m1.content_type == "audio/pcm;rate=24000;channels=1"
+
     def test_open_missing_book(self, store, settings, audio):
         rs = self._service(store, settings, audio)
         with pytest.raises(ValueError):

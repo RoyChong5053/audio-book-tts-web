@@ -68,6 +68,20 @@ class TestChunkCache:
         audio.put("bid", "e" * 40, "audio/pcm", b"", chunk_meta())
         assert audio.get("bid", "e" * 40) is None
 
+    def test_list_cached(self, audio):
+        assert audio.list_cached("bid") == {}
+        audio.put("bid", "k" * 40, "audio/pcm;rate=24000;channels=1", pcm(),
+                  chunk_meta(duration_ms=1234))
+        cached = audio.list_cached("bid")
+        assert "k" * 40 in cached
+        assert cached["k" * 40]["durationMs"] == 1234
+        # 不完整缓存（只有 .audio 没有 .json）不算命中
+        import os
+        d = os.path.join(audio.root, "books", "bid", "chunks")
+        with open(os.path.join(d, "j" * 40 + ".audio"), "wb") as f:
+            f.write(pcm())
+        assert "j" * 40 not in audio.list_cached("bid")
+
 
 class TestArchive:
 

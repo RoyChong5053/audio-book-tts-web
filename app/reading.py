@@ -173,19 +173,23 @@ class ReadingService:
             return out
 
     def chunk_manifest(self, book_id: str) -> list[ChunkInfo]:
-        """某本书全部 chunk 的清单（含缓存 key 与命中状态）。"""
+        """某本书全部 chunk 的清单（含缓存 key 与命中状态）。
+
+        缓存命中判定 = 一次 listdir + 只读 .json meta，绝不读 .audio 字节
+        （manifest 不需要字节；读字节是 1.4 修复前的主要开销）。
+        """
         book = self._ensure_book(book_id)
         cfg = self.settings.get().tts
+        cached_meta = self.audio.list_cached(book_id)
         out: list[ChunkInfo] = []
         for i, chunk in enumerate(self._chunks):
             text = chunk.text(book).strip()
             key = self.audio.chunk_key(cfg.base_url, cfg.model, cfg.voice, text)
-            entry = self.audio.get(book_id, key) if text else None
-            if entry:
-                content_type, _bytes, info = entry
-                duration = entry_duration_ms(content_type, len(_bytes), chunk)
-                # 读缓存 meta 里的精确时长
-                duration = self._cached_duration(book_id, key) or duration
+            meta = cached_meta.get(key)
+            if meta is not None:
+                content_type = str(meta.get("type", ""))
+                # meta 里的精确时长优先；缺失/为 0 时退回字数估算
+                duration = int(meta.get("durationMs", 0) or 0) or estimate_chunk_ms(chunk)
                 cached = True
             else:
                 content_type = ""
@@ -481,17 +485,6 @@ class ReadingService:
         if 0 <= idx < len(self._chunks):
             return estimate_chunk_ms(self._chunks[idx])
         return 0
-
-    def _cached_duration(self, book_id: str, key: str) -> int | None:
-        import json
-        meta_path = os.path.join(self.audio.chunk_dir(book_id), f"{key}.json")
-        try:
-            with open(meta_path, encoding="utf-8") as f:
-                o = json.load(f)
-            d = int(o.get("durationMs", 0))
-            return d if d > 0 else None
-        except (OSError, ValueError, json.JSONDecodeError):
-            return None
 
     # ---------------- 归档 ----------------
 
