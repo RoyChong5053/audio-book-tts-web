@@ -58,6 +58,7 @@ const S = {
   lastHighlight: -1,
   lastSentence: -1,
   lastPlayed: null,   // 书架「继续收听」浮层：{ id, title, pct }
+  searchQuery: "",    // 书架搜索关键字
   sleepTimer: 0,
   toastTimer: 0,
   pollTimer: 0,
@@ -138,12 +139,32 @@ async function refreshLibrary() {
   renderLibrary();
 }
 
+function filteredLibrary() {
+  const q = (S.searchQuery || "").trim().toLowerCase();
+  if (!q) return S.library;
+  return S.library.filter((info) =>
+    (info.title || "").toLowerCase().includes(q) ||
+    (info.author || "").toLowerCase().includes(q));
+}
+
 function renderLibrary() {
   const grid = $("#book-grid");
   grid.innerHTML = "";
-  $("#shelf-empty").hidden = S.library.length > 0;
-  $("#shelf-count").textContent = S.library.length ? `${S.library.length} 本` : "";
-  for (const info of S.library) {
+  const items = filteredLibrary();
+  const emptyEl = $("#shelf-empty");
+  if (S.library.length === 0) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = "书架是空的 —— 点「导入书籍」或把文件拖进来（TXT / Markdown / HTML / EPUB / PDF）";
+  } else if (items.length === 0) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = `没有匹配「${(S.searchQuery || "").trim()}」的书籍`;
+  } else {
+    emptyEl.hidden = true;
+  }
+  $("#shelf-count").textContent = S.library.length
+    ? (items.length === S.library.length ? `${S.library.length} 本` : `${items.length}/${S.library.length} 本`)
+    : "";
+  for (const info of items) {
     const card = document.createElement("div");
     card.className = "book-card";
     const prog = info._progress || 0;
@@ -209,12 +230,12 @@ function renderLibrary() {
     localStorage.removeItem("abook-last");
   }
   // 进度条：拉一次进度（轻量）
-  loadProgresses();
+  loadProgresses(items);
   updateMiniPlayer();
 }
 
-async function loadProgresses() {
-  const infos = S.library.slice(0, 60);
+async function loadProgresses(infos) {
+  infos = infos || S.library;
   // 一次批量拉取全部进度（不再每本书一个请求，消除 N+1）
   let all = {};
   try {
@@ -1266,6 +1287,7 @@ function bindKeyboard() {
     }
     if ($("#reader").hidden) {
       if (e.key === "i" || e.key === "I") $("#file-input").click();
+      if (e.key === "/") { e.preventDefault(); $("#shelf-search").focus(); }
       if (e.key === " ") { e.preventDefault(); resumeLastPlayed(); }
       return;
     }
@@ -1400,6 +1422,21 @@ async function init() {
   });
   $("#btn-settings").onclick = openSettings;
   $("#btn-reader-settings").onclick = openSettings;
+
+  // 书架搜索
+  const searchInput = $("#shelf-search");
+  searchInput.addEventListener("input", () => {
+    S.searchQuery = searchInput.value;
+    renderLibrary();
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      searchInput.value = "";
+      S.searchQuery = "";
+      renderLibrary();
+      searchInput.blur();
+    }
+  });
 
   // 拖拽导入
   const overlay = $("#drop-overlay");
