@@ -407,14 +407,22 @@ function onHighlight(pos) {
     const p = ps[pos.sentenceIndex];
     if (p) {
       const text = s[0];
-      p.textContent = "";
-      if (hotIdx > 0) {
-        const span = document.createElement("span");
-        span.className = "hot-part";
-        span.textContent = text.slice(0, hotIdx);
-        p.appendChild(span);
+      // 优先复用已有 span + textNode 只改文本，避免每帧销毁重建 DOM（plan.md 1.7）
+      const hot = p.querySelector(".hot-part");
+      const tail = p.lastChild;
+      if (hot && tail && tail.nodeType === Node.TEXT_NODE) {
+        hot.textContent = text.slice(0, hotIdx);
+        tail.nodeValue = text.slice(hotIdx);
+      } else {
+        p.textContent = "";
+        if (hotIdx > 0) {
+          const span = document.createElement("span");
+          span.className = "hot-part";
+          span.textContent = text.slice(0, hotIdx);
+          p.appendChild(span);
+        }
+        p.appendChild(document.createTextNode(text.slice(hotIdx)));
       }
-      p.appendChild(document.createTextNode(text.slice(hotIdx)));
     }
   }
   updateProgressUI(pos);
