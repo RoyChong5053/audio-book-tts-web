@@ -74,6 +74,14 @@ class TestStore:
         pos = store.progress(book.id)
         assert pos.chapter == 1 and pos.percent == 50 and pos.char_offset == 3
 
+    def test_all_progress_batch(self, store, book):
+        # 无进度文件时返回空 dict
+        assert store.all_progress() == {}
+        store.save_progress(book.id, Position(chapter=1, sentence=2, percent=40, char_offset=9))
+        all_p = store.all_progress()
+        assert book.id in all_p
+        assert all_p[book.id].chapter == 1 and all_p[book.id].sentence == 2
+
     def test_bookmarks(self, store, book):
         b = store.add_bookmark(book.id, 0, 1, "第一章 开始", "备注")
         assert len(store.bookmarks(book.id)) == 1

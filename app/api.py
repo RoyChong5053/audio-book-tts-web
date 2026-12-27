@@ -155,6 +155,11 @@ def register_routes(app: FastAPI) -> None:
 
     # ---------------- 进度 / 书签 ----------------
 
+    @app.get("/api/progress")
+    def all_progress():
+        """批量进度：一次返回 {bookId: Position}，书架渲染不再 N+1 请求。"""
+        return {bid: p.to_json() for bid, p in get_store().all_progress().items()}
+
     @app.get("/api/progress/{book_id}")
     def get_progress(book_id: str):
         return get_store().progress(book_id).to_json()

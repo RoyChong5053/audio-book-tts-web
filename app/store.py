@@ -203,6 +203,18 @@ class BookStore:
             return Position()
         return Position.from_json(o)
 
+    def all_progress(self) -> dict[str, Position]:
+        """一次读出全部进度（书架批量渲染用，避免 N+1 请求）。"""
+        raw = self._read_json(self.progress_file)
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, Position] = {}
+        for k, o in raw.items():
+            if not k.startswith("p_") or not isinstance(o, dict):
+                continue
+            out[k[2:]] = Position.from_json(o)
+        return out
+
     def save_progress(self, book_id: str, pos: Position) -> None:
         with self._lock:
             raw = self._read_json(self.progress_file)

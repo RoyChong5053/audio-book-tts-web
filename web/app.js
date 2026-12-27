@@ -215,15 +215,19 @@ function renderLibrary() {
 
 async function loadProgresses() {
   const infos = S.library.slice(0, 60);
-  await Promise.all(infos.map(async (info) => {
-    try {
-      const p = await api.get(`/api/progress/${info.id}`);
-      // 大书初期比例 <1% 会被 floor 成 0，但已有位置不算未读
-      const started = p.pc > 0 || p.c > 0 || p.s > 0 || p.co >= 0;
-      info._progress = started ? Math.max(1, p.pc || 0) : 0;
-      info._pctLabel = started ? (p.pc > 0 ? `读到 ${p.pc}%` : "读到 <1%") : "未读";
-    } catch { info._progress = 0; }
-  }));
+  // 一次批量拉取全部进度（不再每本书一个请求，消除 N+1）
+  let all = {};
+  try {
+    all = await api.get("/api/progress");
+  } catch { /* 服务不可达：保持未读 */ }
+  for (const info of infos) {
+    const p = all[info.id];
+    if (!p) { info._progress = 0; info._pctLabel = "未读"; continue; }
+    // 大书初期比例 <1% 会被 floor 成 0，但已有位置不算未读
+    const started = p.pc > 0 || p.c > 0 || p.s > 0 || p.co >= 0;
+    info._progress = started ? Math.max(1, p.pc || 0) : 0;
+    info._pctLabel = started ? (p.pc > 0 ? `读到 ${p.pc}%` : "读到 <1%") : "未读";
+  }
   // 只重画进度条，避免整页闪
   const cards = $$(".book-card");
   infos.forEach((info, i) => {
