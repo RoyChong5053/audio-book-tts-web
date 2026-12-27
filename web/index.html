@@ -152,6 +152,14 @@
             <button class="btn ghost" id="profile-delete" title="删除"><svg class="ic"><use href="#i-trash"/></svg></button>
           </div>
         </div>
+        <div class="field-row" id="profile-edit-row" hidden>
+          <label for="profile-name-input" id="profile-edit-label">名称</label>
+          <div class="inline-row">
+            <input type="text" id="profile-name-input" placeholder="Profile 名称" autocomplete="off">
+            <button class="btn primary" id="profile-edit-ok">确定</button>
+            <button class="btn ghost" id="profile-edit-cancel">取消</button>
+          </div>
+        </div>
         <div class="field-row"><label for="set-base">Base URL</label><input type="text" id="set-base" placeholder="http://192.168.10.2:3000/v1"></div>
         <div class="field-row"><label for="set-key">API Key</label><input type="password" id="set-key" placeholder="sk-..." autocomplete="off"></div>
         <div class="field-row"><label for="set-model">Model</label>

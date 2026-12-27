@@ -1200,23 +1200,52 @@ function bindSettings() {
     fillSettingsForm();
     toast("已切换 Profile");
   });
-  $("#profile-add").onclick = async () => {
-    const name = prompt("新 Profile 名称：");
-    if (!name) return;
-    await api.send("/api/profiles", "POST", { name, base: S.settings.tts.base_url, key: "", model: S.settings.tts.model, voice: S.settings.tts.voice });
-    const r = await api.get("/api/profiles");
-    S.settings.profiles = r.profiles;
-    fillSettingsForm();
+  // Profile 名称内联编辑（替代 prompt 弹窗）
+  let profileEditMode = null; // "add" | "rename" | null
+  const profileEditRow = $("#profile-edit-row");
+  const profileNameInput = $("#profile-name-input");
+  const openProfileEdit = (mode) => {
+    profileEditMode = mode;
+    const p = S.settings.profiles[S.settings.activeProfile];
+    profileNameInput.value = mode === "rename" && p ? p.name : "";
+    $("#profile-edit-label").textContent = mode === "rename" ? "重命名" : "新名称";
+    profileEditRow.hidden = false;
+    profileNameInput.focus();
+    profileNameInput.select();
   };
-  $("#profile-rename").onclick = async () => {
-    const idx = S.settings.activeProfile;
-    const p = S.settings.profiles[idx];
-    const name = prompt("重命名 Profile：", p.name);
-    if (!name) return;
-    const r = await api.send(`/api/profiles/${idx}`, "PUT", { ...p, name });
-    S.settings.profiles = r.profiles;
-    fillSettingsForm();
+  const closeProfileEdit = () => {
+    profileEditMode = null;
+    profileEditRow.hidden = true;
   };
+  const commitProfileEdit = async () => {
+    const name = profileNameInput.value.trim();
+    if (!name) { toast("名称不能为空", true); profileNameInput.focus(); return; }
+    try {
+      let r = null;
+      if (profileEditMode === "add") {
+        r = await api.send("/api/profiles", "POST", {
+          name, base: S.settings.tts.base_url, key: "", model: S.settings.tts.model, voice: S.settings.tts.voice,
+        });
+      } else if (profileEditMode === "rename") {
+        const idx = S.settings.activeProfile;
+        const p = S.settings.profiles[idx];
+        r = await api.send(`/api/profiles/${idx}`, "PUT", { ...p, name });
+      }
+      if (r) S.settings.profiles = r.profiles;
+      fillSettingsForm();
+      closeProfileEdit();
+    } catch (e) {
+      toast(e.message || "操作失败", true);
+    }
+  };
+  $("#profile-edit-ok").onclick = commitProfileEdit;
+  $("#profile-edit-cancel").onclick = closeProfileEdit;
+  profileNameInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); commitProfileEdit(); }
+    else if (e.key === "Escape") { e.stopPropagation(); closeProfileEdit(); }
+  });
+  $("#profile-add").onclick = () => openProfileEdit("add");
+  $("#profile-rename").onclick = () => openProfileEdit("rename");
   $("#profile-delete").onclick = async () => {
     try {
       const r = await api.send(`/api/profiles/${S.settings.activeProfile}`, "DELETE");
@@ -1325,9 +1354,13 @@ function bindSettings() {
   };
 
   // 弹窗关闭
-  $("#settings-close").onclick = () => { $("#settings-modal").hidden = true; };
+  const closeSettings = () => {
+    closeProfileEdit();
+    $("#settings-modal").hidden = true;
+  };
+  $("#settings-close").onclick = closeSettings;
   $("#settings-modal").addEventListener("click", (e) => {
-    if (e.target === $("#settings-modal")) $("#settings-modal").hidden = true;
+    if (e.target === $("#settings-modal")) closeSettings();
   });
 }
 
@@ -1352,6 +1385,7 @@ function bindKeyboard() {
         $("#settings-modal").hidden = true;
         $("#sleep-modal").hidden = true;
         $("#book-edit-modal").hidden = true;
+        $("#profile-edit-row").hidden = true;
       }
       return;
     }
