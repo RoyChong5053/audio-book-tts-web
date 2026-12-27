@@ -58,6 +58,9 @@ THEMES: list[ReaderTheme] = [
                 "#5AA9E6", "#FFC857", "rgba(44,74,102,0.35)", "#111111", "#333333"),
     ReaderTheme("green", "护眼绿", "#DDEBDD", "#CFE3CF", "#26382A", "#7B947F",
                 "#2F6B45", "#B3541E", "rgba(167,201,87,0.20)", "#E7F2E4", "#A9C6AA"),
+    # 「跟随系统」：实际配色由前端按 prefers-color-scheme 选 dark/paper，这里仅作后备
+    ReaderTheme("auto", "跟随系统（亮/暗自动）", "#101317", "#1B2027", "#D9E2EC", "#6E7F93",
+                "#7CC7FF", "#FFD166", "rgba(53,160,216,0.13)", "rgba(255,255,255,0.10)", "rgba(255,255,255,0.25)"),
 ]
 
 

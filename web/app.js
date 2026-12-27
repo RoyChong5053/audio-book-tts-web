@@ -122,7 +122,12 @@ function fmtMs(ms) {
 /* ---------------- 主题 ---------------- */
 
 function applyTheme() {
-  const themeId = S.settings?.theme || "dark";
+  let themeId = S.settings?.theme || "dark";
+  if (themeId === "auto") {
+    // 跟随系统：亮色用 paper，暗色用 dark（系统偏好变化时由 init 里的 matchMedia 监听重调）
+    const light = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+    themeId = light ? "paper" : "dark";
+  }
   const themes = S.meta?.themes || [];
   const t = themes.find((x) => x.id === themeId) || themes[0];
   if (!t) return;
@@ -1579,6 +1584,13 @@ async function init() {
   await loadSettingsAndMeta();
   applyTheme();
   applyTypography();
+  // 主题跟随系统：系统亮暗切换时实时刷新（仅 theme=auto 时生效）
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onSchemeChange = () => { if ((S.settings?.theme || "") === "auto") applyTheme(); };
+    if (mq.addEventListener) mq.addEventListener("change", onSchemeChange);
+    else if (mq.addListener) mq.addListener(onSchemeChange);
+  }
   bindSettings();
   bindPlayer();
   bindKeyboard();
