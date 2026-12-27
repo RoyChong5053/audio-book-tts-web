@@ -421,6 +421,8 @@ async function openBook(bookId, opts = {}) {
     }
     updateProgressUI({ chapter: S.chapter, sentenceIndex: pos.s || 0 });
     updateRemainingUI(null, true);
+    hideRetry();
+    setBufferStatus("");
     renderToc();
     updatePlayerBar();
     setupMediaSession();
@@ -874,6 +876,33 @@ function setBufferStatus(text, cls = "") {
   el.className = "buffer-status" + (cls ? " " + cls : "");
 }
 
+/* 缓冲/预加载失败后的「重试」：保留错误状态，点击从当前位置重新取块播放 */
+let retryShowing = false;
+function showRetry(msg = "") {
+  retryShowing = true;
+  const b = $("#btn-retry");
+  b.hidden = false;
+  b.title = msg ? `${msg}（点击重试）` : "重新缓冲并继续播放";
+}
+function hideRetry() {
+  if (!retryShowing) return;
+  retryShowing = false;
+  $("#btn-retry").hidden = true;
+}
+async function retryPlayback() {
+  if (!S.book) { hideRetry(); return; }
+  hideRetry();
+  stopArchivePreview();
+  const pos = currentVisualPosition();
+  setBufferStatus("重试中…", "warn");
+  S.player.stop();
+  try { await api.send("/api/play", "POST", pos); } catch (e) { toast(e.message, true); }
+  S.started = true;
+  updatePlayerBar();
+  await S.player.playFrom(pos.chapter, pos.sentence, pos.charOffset);
+  updatePlayerBar();
+}
+
 /* ---------------- 服务端状态轮询 ---------------- */
 
 function startPolling() {
@@ -921,10 +950,12 @@ function renderServerState(st) {
     openBook(st.bookId).finally(() => { S.openingFromServer = false; });
   }
 
-  // 缓冲状态栏
+  // 缓冲状态栏（重试按钮可见时保留错误信息，不被轮询覆盖）
   if (!S.book) return;
   const p = S.player;
-  if (p.playing && !p.paused) {
+  if (retryShowing) {
+    // keep error
+  } else if (p.playing && !p.paused) {
     if (st.retrying) setBufferStatus("TTS 重试中…", "warn");
     else if (st.bufferedAheadMs < 30_000 && st.chunkCount > 0) {
       setBufferStatus(`前方缓冲 ${fmtMs(st.bufferedAheadMs)} / 目标 ${fmtMs(st.preloadTargetMs)}`, "warn");
@@ -1553,9 +1584,10 @@ function bindPlayer() {
   p.on("progress", () => reportNow());
   p.on("state", () => updatePlayerBar());
   p.on("buffering", (on) => {
-    if (on) setBufferStatus("缓冲中…", "warn");
+    if (on) { hideRetry(); setBufferStatus("缓冲中…", "warn"); }
   });
   p.on("preloading", (info) => {
+    hideRetry();
     setBufferStatus(`正在预加载… 已缓冲 ${fmtMs(info.buffered)} / 目标 20 秒`);
   });
   p.on("finished", () => {
@@ -1575,6 +1607,7 @@ function bindPlayer() {
   p.on("error", (msg) => {
     toast(msg, true, 6000);
     setBufferStatus(msg, "err");
+    showRetry(msg);
   });
 }
 
@@ -1671,6 +1704,7 @@ async function init() {
   // 阅读器
   $("#btn-back").onclick = closeBook;
   $("#btn-play").onclick = () => togglePlay();
+  $("#btn-retry").onclick = () => retryPlayback();
   $("#btn-prev-sentence").onclick = () => prevSentence();
   $("#btn-next-sentence").onclick = () => nextSentence();
   $("#btn-prev-chapter").onclick = () => prevChapter();

@@ -196,11 +196,29 @@ class AudioBookPlayer {
 
     // 预加载：缓冲够 INITIAL_PRELOAD_MS 再开口（与 Android 一致）
     this.emit("state", this.stateObj());
-    await this.preload(startChunk, epoch);
+    try {
+      await this.preload(startChunk, epoch);
+    } catch (e) {
+      if (epoch === this._epoch) {
+        this.playing = false;
+        this.emit("error", `预加载失败：${e.message || e}`);
+        this.emit("state", this.stateObj());
+      }
+      return;
+    }
     if (epoch !== this._epoch || !this.playing) return;
 
     this.currentChunk = startChunk;
-    await this._playChunkAt(startChunk, targetChar, epoch);
+    try {
+      await this._playChunkAt(startChunk, targetChar, epoch);
+    } catch (e) {
+      if (epoch === this._epoch) {
+        this.playing = false;
+        this.emit("error", `播放失败：${e.message || e}`);
+        this.emit("state", this.stateObj());
+      }
+      return;
+    }
     this._startTick();
   }
 
@@ -217,16 +235,11 @@ class AudioBookPlayer {
       i++;
       if (buffered >= INITIAL_PRELOAD_MS) break;
     }
-    // 首块必须就绪才能开口
+    // 首块必须就绪才能开口（失败向上抛，由 playFrom 统一报错）
     const first = this.chunks[startChunk];
     if (first && !first.cached) {
       this.emit("preloading", { buffered, total: total - startChunk });
-      try {
-        await this.fetchChunk(startChunk, epoch);
-      } catch (e) {
-        if (epoch === this._epoch) this.emit("error", `预加载失败：${e.message || e}`);
-        return;
-      }
+      await this.fetchChunk(startChunk, epoch);
       this.chunks[startChunk].cached = true;
     }
     if (epoch === this._epoch) {
@@ -345,12 +358,18 @@ class AudioBookPlayer {
     // 下一块没来得及提前排程：边等边显示缓冲状态（回调式兜底，可能有间隙）
     this.currentChunk = next;
     this.nextStartWhen = 0;
+    // 清掉结束的源：避免 tick 里的 _maybeScheduleNext 在缓冲失败时跳块续播
+    this.currentSource = null;
     this.emit("buffering", true);
     try {
       await this._playChunkAt(next, -1, epoch);
     } catch (e) {
       this.emit("buffering", false);
-      if (epoch === this._epoch) this.emit("error", `缓冲失败：${e.message || e}`);
+      if (epoch === this._epoch) {
+        this.playing = false;
+        this.emit("error", `缓冲失败：${e.message || e}`);
+        this.emit("state", this.stateObj());
+      }
       return;
     }
     if (epoch === this._epoch) this.emit("buffering", false);
@@ -380,7 +399,16 @@ class AudioBookPlayer {
       chunkIdx = this.nextPlayable(chunkIdx);
       if (chunkIdx >= 0) {
         this.currentChunk = chunkIdx;
-        await this._playChunkAt(chunkIdx, pos.charIndex, epoch);
+        try {
+          await this._playChunkAt(chunkIdx, pos.charIndex, epoch);
+        } catch (e) {
+          if (epoch === this._epoch) {
+            this.playing = false;
+            this.emit("error", `恢复播放失败：${e.message || e}`);
+            this.emit("state", this.stateObj());
+          }
+          return;
+        }
         this._startTick();
       }
     }
