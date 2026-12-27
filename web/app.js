@@ -780,11 +780,24 @@ async function refreshBookmarks() {
     const ch = document.createElement("span");
     ch.className = "bm-chapter";
     ch.textContent = b.title || `第 ${b.c + 1} 章`;
-    ch.onclick = () => {
+    ch.onclick = async () => {
       $("#bookmark-panel").hidden = true;
       const wasPlaying = S.player.playing && !S.player.paused;
+      if (!wasPlaying && S.player.playing) S.player.stop(); // 暂停中跳书签：丢弃旧暂停点
       if (b.c !== S.chapter) renderChapter(b.c, -1);
-      if (wasPlaying) startPlayback(b.c, b.s, -1);
+      updateProgressUI({ chapter: b.c, sentenceIndex: b.s });
+      if (wasPlaying) {
+        await startPlayback(b.c, b.s, -1);
+      } else {
+        // 未播放/暂停：移动视觉位置 + 同步服务端（与 seekToPercent 行为一致）
+        await api.send("/api/open", "POST", { bookId: S.bookId, chapter: b.c, sentence: b.s }).catch(() => {});
+        const ps = $("#reader-content").querySelectorAll("p.sentence");
+        S.lastSentence = b.s;
+        S.lastHighlight = -1;
+        markReadUpTo(b.s);
+        ps[b.s]?.classList.add("current");
+        autoScrollTo(ps[b.s]);
+      }
     };
     el.appendChild(ch);
     const del = document.createElement("span");
