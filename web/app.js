@@ -387,6 +387,7 @@ async function openBook(bookId, opts = {}) {
       $("#reader-content").querySelectorAll("p.sentence")[pos.s]?.classList.add("current");
     }
     updateProgressUI({ chapter: S.chapter, sentenceIndex: pos.s || 0 });
+    updateRemainingUI(null, true);
     renderToc();
     updatePlayerBar();
     setupMediaSession();
@@ -517,6 +518,7 @@ function onHighlight(pos) {
     }
   }
   updateProgressUI(pos);
+  updateRemainingUI(pos);
 }
 
 function autoScrollTo(el) {
@@ -686,6 +688,8 @@ async function seekToPercent(pct) {
   }
   const { index: s } = S.player.sentenceAt(chapter, offset);
   updateProgressUI({ chapter, sentenceIndex: s });
+  const seekChunk = S.player.chunkForSentence(chapter, s);
+  updateRemainingUI(seekChunk >= 0 ? { chunkIndex: seekChunk, chunkFraction: 0 } : null, true);
   const wasPlaying = S.player.playing && !S.player.paused;
   if (!wasPlaying && S.player.playing) S.player.stop(); // 暂停中跳转：丢弃旧暂停点
   if (chapter !== S.chapter) renderChapter(chapter, -1);
@@ -739,6 +743,36 @@ function updateProgressUI(pos) {
   $("#progress-percent").textContent = percent + "%";
   const ch = S.book?.chapters[pos.chapter];
   $("#progress-chapter").textContent = ch ? ch.title : "";
+}
+
+/* 预计剩余收听时间（当前语速下）：当前块剩余 + 之后所有有文本块，节流更新 */
+let remainingUpdatedAt = 0;
+function estimateRemainingMs(pos) {
+  const chunks = S.chunks;
+  if (!chunks || !chunks.length || !pos) return null;
+  const ci = pos.chunkIndex;
+  if (ci == null || ci < 0 || ci >= chunks.length) return null;
+  const cur = chunks[ci];
+  const frac = Math.max(0, Math.min(1, pos.chunkFraction || 0));
+  let ms = Math.max(0, (cur.durationMs || 0) * (1 - frac));
+  for (let i = ci + 1; i < chunks.length; i++) {
+    const c = chunks[i];
+    if (c.hasText) ms += c.durationMs || 0;
+  }
+  return ms;
+}
+
+function updateRemainingUI(pos, force = false) {
+  const el = $("#progress-remaining");
+  if (!el) return;
+  const now = Date.now();
+  if (!force && now - remainingUpdatedAt < 900) return;
+  remainingUpdatedAt = now;
+  const ms = estimateRemainingMs(pos);
+  if (ms == null) { el.textContent = ""; return; }
+  const speed = S.player.speed || 1;
+  const realMs = ms / speed;
+  el.textContent = realMs > 500 ? `还剩 ${fmtMs(realMs)}` : "即将读完";
 }
 
 function updatePlayerBar() {
@@ -1616,6 +1650,7 @@ async function init() {
   $("#speed-select").addEventListener("change", () => {
     const r = parseFloat($("#speed-select").value);
     S.player.setSpeed(r);
+    updateRemainingUI(S.player.currentPosition(), true);
     if (S.settings) {
       S.settings.tts.speed = r;
       api.send("/api/settings", "PUT", { tts: { ...S.settings.tts, speed: r } }).catch(() => {});
