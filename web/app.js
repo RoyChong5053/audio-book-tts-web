@@ -165,6 +165,7 @@ function renderLibrary() {
   $("#shelf-count").textContent = S.library.length
     ? (items.length === S.library.length ? `${S.library.length} 本` : `${items.length}/${S.library.length} 本`)
     : "";
+  const currentId = S.lastPlayed?.id || S.serverState?.bookId || null;
   for (const info of items) {
     const card = document.createElement("div");
     card.className = "book-card";
@@ -232,6 +233,13 @@ function renderLibrary() {
     actions.append(edit, del);
 
     card.append(coverWrap, meta, actions);
+    if (currentId && info.id === currentId) {
+      card.classList.add("book-current");
+      const badge = document.createElement("div");
+      badge.className = "book-badge";
+      badge.textContent = "▶ 继续收听";
+      coverWrap.appendChild(badge);
+    }
     card.onclick = () => openBook(info.id);
     grid.appendChild(card);
   }
