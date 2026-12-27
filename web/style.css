@@ -281,6 +281,16 @@ input[type="range"] { accent-color: var(--accent); }
 .bookmark-add { padding: 10px 14px; display: flex; gap: 8px; border-bottom: 1px solid var(--field-border); }
 .bookmark-add input { flex: 1; min-width: 0; }
 
+/* 快捷键帮助 */
+.help-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 10px; }
+.help-table td { padding: 7px 4px; border-bottom: 1px solid var(--field-bg); color: var(--text); }
+.help-table td:first-child { white-space: nowrap; width: 130px; color: var(--dim); }
+kbd {
+  display: inline-block; padding: 1px 6px; border-radius: 5px;
+  border: 1px solid var(--field-border); background: var(--field-bg);
+  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
+}
+
 /* 归档面板 */
 .archive-list { overflow-y: auto; flex: 1; padding: 6px 0; }
 .archive-empty { color: var(--dim); font-size: 12.5px; padding: 14px; line-height: 1.6; }

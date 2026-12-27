@@ -41,6 +41,7 @@
       <input type="search" id="shelf-search" placeholder="搜索书名 / 作者（/）" aria-label="搜索书籍" autocomplete="off">
     </div>
     <div class="shelf-actions">
+      <button class="btn icon open-help" title="快捷键 (?)">?</button>
       <button id="btn-import" class="btn primary">导入书籍</button>
       <button id="btn-settings" class="btn ghost" title="设置"><svg class="ic"><use href="#i-gear"/></svg></button>
       <input type="file" id="file-input" multiple aria-label="导入书籍文件"
@@ -81,6 +82,7 @@
       <button class="btn icon" id="btn-bookmarks" title="书签 (b)"><svg class="ic"><use href="#i-bookmark"/></svg></button>
       <button class="btn icon" id="btn-archives" title="播放归档"><svg class="ic"><use href="#i-archive"/></svg></button>
       <button class="btn icon" id="btn-sleep" title="睡眠定时"><svg class="ic"><use href="#i-moon"/></svg><span id="sleep-left" class="sleep-left"></span></button>
+      <button class="btn icon open-help" title="快捷键 (?)">?</button>
       <button class="btn icon" id="btn-reader-settings" title="设置"><svg class="ic"><use href="#i-gear"/></svg></button>
     </div>
   </header>
@@ -251,6 +253,30 @@
         </div>
       </div>
       <p class="hint">重新解析会用原始文件重建章节；书名、作者、进度和书签保留。</p>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 快捷键帮助 ================= -->
+<div id="help-modal" class="modal" hidden>
+  <div class="modal-box small">
+    <div class="modal-head"><span>快捷键</span><button class="btn icon" id="help-close" title="关闭"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="modal-body">
+      <table class="help-table">
+        <tbody>
+          <tr><td><kbd>Space</kbd></td><td>播放 / 暂停（书架上 = 继续收听上次）</td></tr>
+          <tr><td><kbd>←</kbd> / <kbd>h</kbd></td><td>上一句</td></tr>
+          <tr><td><kbd>→</kbd> / <kbd>l</kbd></td><td>下一句</td></tr>
+          <tr><td><kbd>PageUp</kbd> / <kbd>k</kbd></td><td>上一章</td></tr>
+          <tr><td><kbd>PageDown</kbd> / <kbd>j</kbd></td><td>下一章</td></tr>
+          <tr><td><kbd>b</kbd></td><td>书签面板</td></tr>
+          <tr><td><kbd>o</kbd></td><td>目录面板</td></tr>
+          <tr><td><kbd>/</kbd></td><td>书架搜索</td></tr>
+          <tr><td><kbd>i</kbd></td><td>导入（书架）</td></tr>
+          <tr><td><kbd>?</kbd></td><td>显示本帮助</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>关闭面板 / 弹窗</td></tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </div>

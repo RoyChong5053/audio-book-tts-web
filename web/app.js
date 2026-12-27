@@ -1413,6 +1413,10 @@ function bindKeyboard() {
     if (tag === "input" || tag === "textarea" || tag === "select") return;
     // 空格落在按钮上时交给按钮原生激活，避免双重 toggle
     if (e.key === " " && tag === "button") return;
+    if ($("#help-modal").hidden === false) {
+      if (e.key === "Escape" || e.key === "?") { $("#help-modal").hidden = true; }
+      return;
+    }
     if ($("#settings-modal").hidden === false || $("#sleep-modal").hidden === false
         || $("#book-edit-modal").hidden === false) {
       if (e.key === "Escape") {
@@ -1421,6 +1425,11 @@ function bindKeyboard() {
         $("#book-edit-modal").hidden = true;
         $("#profile-edit-row").hidden = true;
       }
+      return;
+    }
+    if (e.key === "?") {
+      e.preventDefault();
+      $("#help-modal").hidden = false;
       return;
     }
     if ($("#reader").hidden) {
@@ -1583,6 +1592,15 @@ async function init() {
   });
   $("#book-edit-save").onclick = saveBookEdit;
   $("#book-edit-reparse").onclick = () => reparseBook(S.editingBook);
+
+  // 快捷键帮助
+  $$(".open-help").forEach((b) => {
+    b.onclick = () => { $("#help-modal").hidden = false; };
+  });
+  $("#help-close").onclick = () => { $("#help-modal").hidden = true; };
+  $("#help-modal").addEventListener("click", (e) => {
+    if (e.target === $("#help-modal")) $("#help-modal").hidden = true;
+  });
 
   // 拖拽导入
   const overlay = $("#drop-overlay");
