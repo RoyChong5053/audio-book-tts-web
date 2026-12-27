@@ -40,6 +40,9 @@ class BookStore:
             os.makedirs(d, exist_ok=True)
         # RLock：delete() 持锁时会调 _remove_progress()（也要拿锁）
         self._lock = threading.RLock()
+        # progress.json 进程内缓存（plan.md 1.6）：library() 排序 / progress() /
+        # all_progress() 共用；按 mtime+size 失效，save/remove 时显式清空。
+        self._progress_cache: tuple | None = None
         self._migrate_legacy_layouts()
 
     def _migrate_legacy_layouts(self) -> None:
@@ -96,12 +99,13 @@ class BookStore:
                 total_chars=int(o.get("chars", 0)),
                 added_at=int(o.get("addedAt", 0)),
             ))
-        out.sort(key=lambda b: self._sort_key(b), reverse=True)
+        allp = self.all_progress()  # 一次读取，排序不再逐本重读 progress.json
+        out.sort(key=lambda b: self._sort_key(b, allp), reverse=True)
         return out
 
-    def _sort_key(self, b: BookInfo) -> int:
-        p = self.progress(b.id)
-        return p.updated_at if p.updated_at > 0 else b.added_at
+    def _sort_key(self, b: BookInfo, allp: dict[str, Position]) -> int:
+        p = allp.get(b.id)
+        return p.updated_at if p and p.updated_at > 0 else b.added_at
 
     def _write_index(self, infos: list[BookInfo]) -> None:
         self._write_json(self.index_file, [i.to_json() for i in infos])
@@ -194,22 +198,36 @@ class BookStore:
 
     # ---------------- 进度 ----------------
 
-    def progress(self, book_id: str) -> Position:
+    def _progress_raw(self) -> dict:
+        """progress.json 进程内缓存读取（mtime+size 变化即重读）。
+
+        library() 排序、progress()、all_progress() 共用；写入方
+        save_progress/_remove_progress 会显式清空缓存。
+        """
+        try:
+            st = os.stat(self.progress_file)
+            key: tuple = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            key = ("missing", 0)
+        with self._lock:
+            if self._progress_cache is not None and self._progress_cache[0] == key:
+                return self._progress_cache[1]
         raw = self._read_json(self.progress_file)
-        if not isinstance(raw, dict):
-            return Position()
-        o = raw.get(f"p_{book_id}")
+        out: dict = raw if isinstance(raw, dict) else {}
+        with self._lock:
+            self._progress_cache = (key, out)
+        return out
+
+    def progress(self, book_id: str) -> Position:
+        o = self._progress_raw().get(f"p_{book_id}")
         if not isinstance(o, dict):
             return Position()
         return Position.from_json(o)
 
     def all_progress(self) -> dict[str, Position]:
         """一次读出全部进度（书架批量渲染用，避免 N+1 请求）。"""
-        raw = self._read_json(self.progress_file)
-        if not isinstance(raw, dict):
-            return {}
         out: dict[str, Position] = {}
-        for k, o in raw.items():
+        for k, o in self._progress_raw().items():
             if not k.startswith("p_") or not isinstance(o, dict):
                 continue
             out[k[2:]] = Position.from_json(o)
@@ -223,6 +241,7 @@ class BookStore:
             pos.updated_at = time_ms()
             raw[f"p_{book_id}"] = pos.to_json()
             self._write_json(self.progress_file, raw)
+            self._progress_cache = None  # 显式失效（mtime 粒度可能不够细）
 
     def _remove_progress(self, book_id: str) -> None:
         with self._lock:
@@ -230,6 +249,7 @@ class BookStore:
             if isinstance(raw, dict) and f"p_{book_id}" in raw:
                 del raw[f"p_{book_id}"]
                 self._write_json(self.progress_file, raw)
+                self._progress_cache = None
 
     # ---------------- 书签 ----------------
 

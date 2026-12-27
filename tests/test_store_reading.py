@@ -82,6 +82,43 @@ class TestStore:
         assert book.id in all_p
         assert all_p[book.id].chapter == 1 and all_p[book.id].sentence == 2
 
+    def test_library_reads_progress_file_once(self, store, book, monkeypatch):
+        """library() 排序只读一次 progress.json，不逐本重读（plan.md 1.6）。"""
+        import tempfile
+
+        # 再多导入 3 本，制造多本书场景
+        paths = []
+        for i in range(3):
+            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+                f.write(f"第一章 书{i}\n\n第{i}段。")
+                paths.append(f.name)
+            store.import_file(paths[-1], f"book{i}.txt", "text/plain")
+        for p in paths:
+            os.remove(p)
+        store.save_progress(book.id, Position(chapter=0, sentence=1, percent=10))
+
+        calls: list[str] = []
+        real_read = store._read_json
+
+        def counting(path):
+            calls.append(path)
+            return real_read(path)
+
+        monkeypatch.setattr(store, "_read_json", counting)
+        store.library()
+        n = sum(1 for p in calls if p == store.progress_file)
+        assert n == 1
+
+    def test_progress_cache_invalidated_on_write(self, store, book):
+        """save_progress 后缓存必须失效（mtime 粒度可能不够细）。"""
+        store.progress(book.id)  # 填缓存（空）
+        assert store.progress(book.id).percent == 0
+        store.save_progress(book.id, Position(chapter=2, sentence=3, percent=77))
+        pos = store.progress(book.id)
+        assert pos.chapter == 2 and pos.percent == 77
+        # 再读一次仍命中缓存且值正确
+        assert store.progress(book.id).percent == 77
+
     def test_bookmarks(self, store, book):
         b = store.add_bookmark(book.id, 0, 1, "第一章 开始", "备注")
         assert len(store.bookmarks(book.id)) == 1
