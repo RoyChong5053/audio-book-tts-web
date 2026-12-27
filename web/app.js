@@ -59,6 +59,7 @@ const S = {
   lastSentence: -1,
   lastPlayed: null,   // 书架「继续收听」浮层：{ id, title, pct }
   searchQuery: "",    // 书架搜索关键字
+  editingBook: null,  // 正在编辑的书（BookInfo）
   sleepTimer: 0,
   toastTimer: 0,
   pollTimer: 0,
@@ -205,6 +206,15 @@ function renderLibrary() {
     meta.querySelector(".book-progress i").style.width = prog + "%";
     meta.querySelector(".book-pct").textContent = prog > 0 ? `读到 ${prog}%` : "未读";
 
+    const actions = document.createElement("div");
+    actions.className = "book-actions";
+    const edit = document.createElement("button");
+    edit.className = "book-edit";
+    edit.textContent = "编辑";
+    edit.onclick = (e) => {
+      e.stopPropagation();
+      openBookEdit(info);
+    };
     const del = document.createElement("button");
     del.className = "book-delete";
     del.textContent = "删除";
@@ -219,8 +229,9 @@ function renderLibrary() {
       }
       refreshLibrary();
     };
+    actions.append(edit, del);
 
-    card.append(coverWrap, meta, del);
+    card.append(coverWrap, meta, actions);
     card.onclick = () => openBook(info.id);
     grid.appendChild(card);
   }
@@ -257,6 +268,63 @@ async function loadProgresses(infos) {
     card.querySelector(".book-progress i").style.width = (info._progress || 0) + "%";
     card.querySelector(".book-pct").textContent = info._pctLabel || "未读";
   });
+}
+
+/* ---------------- 书籍编辑 / 重新解析 ---------------- */
+
+function openBookEdit(info) {
+  S.editingBook = info;
+  $("#book-edit-title").value = info.title || "";
+  $("#book-edit-author").value = info.author || "";
+  $("#book-edit-modal").hidden = false;
+  $("#book-edit-title").focus();
+}
+
+async function saveBookEdit() {
+  const info = S.editingBook;
+  if (!info) return;
+  const title = $("#book-edit-title").value.trim();
+  const author = $("#book-edit-author").value.trim();
+  if (!title) { toast("书名不能为空", true); return; }
+  try {
+    const updated = await api.send(`/api/book/${info.id}`, "PATCH", { title, author });
+    $("#book-edit-modal").hidden = true;
+    toast(`已保存：${updated.title}`);
+    await refreshLibrary();
+    if (S.bookId === info.id && S.book) {
+      S.book.title = updated.title;
+      S.book.author = updated.author;
+      $("#reader-book-title").textContent = updated.title;
+      setupMediaSession();
+    }
+    if (S.lastPlayed?.id === info.id) {
+      S.lastPlayed.title = updated.title;
+      localStorage.setItem("abook-last", JSON.stringify(S.lastPlayed));
+      updateMiniPlayer();
+    }
+  } catch (e) {
+    toast(e.message || "保存失败", true);
+  }
+}
+
+async function reparseBook(info) {
+  if (!info) return;
+  if (!confirm(`用原始文件重新解析《${info.title}》的正文？\n进行中的播放会话会被重置，进度和书签保留。`)) return;
+  showLoading("重新解析中…");
+  try {
+    const updated = await api.send(`/api/book/${info.id}/reparse`, "POST", {});
+    $("#book-edit-modal").hidden = true;
+    toast(`已重新解析：${updated.title}（${updated.chapters} 章）`);
+    await refreshLibrary();
+    if (S.bookId === info.id) {
+      // 阅读器正打开这本书：重新加载正文（后端会话已停止）
+      await openBook(info.id);
+    }
+  } catch (e) {
+    toast(e.message || "重新解析失败", true, 5000);
+  } finally {
+    hideLoading();
+  }
 }
 
 /* ---------------- 导入 ---------------- */
@@ -1278,10 +1346,12 @@ function bindKeyboard() {
     if (tag === "input" || tag === "textarea" || tag === "select") return;
     // 空格落在按钮上时交给按钮原生激活，避免双重 toggle
     if (e.key === " " && tag === "button") return;
-    if ($("#settings-modal").hidden === false || $("#sleep-modal").hidden === false) {
+    if ($("#settings-modal").hidden === false || $("#sleep-modal").hidden === false
+        || $("#book-edit-modal").hidden === false) {
       if (e.key === "Escape") {
         $("#settings-modal").hidden = true;
         $("#sleep-modal").hidden = true;
+        $("#book-edit-modal").hidden = true;
       }
       return;
     }
@@ -1437,6 +1507,14 @@ async function init() {
       searchInput.blur();
     }
   });
+
+  // 书籍编辑 / 重新解析弹窗
+  $("#book-edit-close").onclick = () => { $("#book-edit-modal").hidden = true; };
+  $("#book-edit-modal").addEventListener("click", (e) => {
+    if (e.target === $("#book-edit-modal")) $("#book-edit-modal").hidden = true;
+  });
+  $("#book-edit-save").onclick = saveBookEdit;
+  $("#book-edit-reparse").onclick = () => reparseBook(S.editingBook);
 
   // 拖拽导入
   const overlay = $("#drop-overlay");

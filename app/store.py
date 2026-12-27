@@ -144,6 +144,55 @@ class BookStore:
         self.save(book)
         return book
 
+    def update_meta(self, book_id: str, title: str | None = None,
+                    author: str | None = None) -> Book | None:
+        """修改书名/作者（保留 ID、正文、进度、书签）。书不存在返回 None。"""
+        with self._lock:
+            book = self.load(book_id)
+            if book is None:
+                return None
+            if title is not None and title.strip():
+                book.title = title.strip()
+            if author is not None:
+                book.author = author.strip()
+            self.save(book)
+            return book
+
+    def reparse(self, book_id: str) -> Book:
+        """用 sources/ 里的原始文件重新解析正文（保留 ID、书名/作者、添加时间、进度、书签）。"""
+        with self._lock:
+            old = self.load(book_id)
+            if old is None:
+                raise StoreError("书籍不存在")
+            src = self.source_file(book_id)
+            if src is None:
+                raise StoreError("找不到原始文件，无法重新解析")
+            name = old.source_name or os.path.basename(src)
+            try:
+                parsed = book_parser.parse_file(src, name, "")
+            except book_parser.ParseError as e:
+                raise StoreError(str(e)) from e
+            except Exception as e:
+                raise StoreError(f"解析失败: {e}") from e
+            if not parsed.chapters or all(not c.paragraphs for c in parsed.chapters):
+                raise StoreError("没有解析出文字（可能是扫描版 PDF）")
+            cover_path = old.cover_path
+            if parsed.cover_bytes:
+                cover_path = os.path.join(self.covers_dir, f"{book_id}.img")
+                try:
+                    with open(cover_path, "wb") as f:
+                        f.write(parsed.cover_bytes)
+                except OSError:
+                    cover_path = old.cover_path
+            new_book = parsed.to_book(book_id, name, cover_path, old.added_at)
+            # 保留用户可见的元数据（书名/作者可能是手动改过的）
+            if old.title.strip():
+                new_book.title = old.title
+            if old.author.strip():
+                new_book.author = old.author
+            self.save(new_book)
+            return new_book
+
     # ---------------- 读写正文 ----------------
 
     def save(self, book: Book) -> None:

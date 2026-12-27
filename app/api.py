@@ -139,6 +139,32 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(404, "书籍不存在")
         return book.to_json()
 
+    @app.patch("/api/book/{book_id}")
+    def patch_book(book_id: str, body: dict):
+        title = body.get("title")
+        author = body.get("author")
+        if title is not None and not isinstance(title, str):
+            raise HTTPException(400, "title 必须是字符串")
+        if author is not None and not isinstance(author, str):
+            raise HTTPException(400, "author 必须是字符串")
+        book = get_store().update_meta(book_id, title, author)
+        if book is None:
+            raise HTTPException(404, "书籍不存在")
+        return book.to_info().to_json()
+
+    @app.post("/api/book/{book_id}/reparse")
+    async def reparse_book(book_id: str):
+        # 解析是同步 CPU/IO 密集操作，丢线程池（同 /api/import）
+        r = get_reading()
+        if r.state().get("bookId") == book_id:
+            r.stop()
+        try:
+            book = await run_in_threadpool(get_store().reparse, book_id)
+        except StoreError as e:
+            msg = str(e)
+            raise HTTPException(404 if msg == "书籍不存在" else 400, msg)
+        return book.to_info().to_json()
+
     @app.get("/api/book/{book_id}/cover")
     def get_cover(book_id: str):
         path = get_store().cover_file(book_id)

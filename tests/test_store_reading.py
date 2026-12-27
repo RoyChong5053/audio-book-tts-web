@@ -119,6 +119,47 @@ class TestStore:
         # 再读一次仍命中缓存且值正确
         assert store.progress(book.id).percent == 77
 
+    def test_update_meta(self, store, book):
+        got = store.update_meta(book.id, title="  新书名 ", author="新作者")
+        assert got is not None
+        assert got.title == "新书名" and got.author == "新作者"
+        loaded = store.load(book.id)
+        assert loaded.title == "新书名" and loaded.author == "新作者"
+        assert store.library()[0].title == "新书名"
+        # 空标题不覆盖；书不存在返回 None
+        got2 = store.update_meta(book.id, title="  ", author="")
+        assert got2.title == "新书名" and got2.author == ""
+        assert store.update_meta("nope", title="x") is None
+
+    def test_reparse_preserves_meta_progress_bookmarks(self, store, book):
+        store.save_progress(book.id, Position(chapter=1, sentence=0, percent=60))
+        store.add_bookmark(book.id, 0, 1, "第一章 开始", "笔记")
+        store.update_meta(book.id, title="我的书", author="作者甲")
+        # 修改 sources 里的原始文件（追加新章节），再重新解析
+        src = store.source_file(book.id)
+        assert src
+        with open(src, "a", encoding="utf-8") as f:
+            f.write("\n\n第三章 新章\n\n重新解析后多出来的内容。")
+        new_book = store.reparse(book.id)
+        assert new_book.id == book.id
+        assert new_book.title == "我的书"
+        assert new_book.author == "作者甲"
+        assert len(new_book.chapters) == 3
+        loaded = store.load(book.id)
+        assert len(loaded.chapters) == 3
+        assert store.progress(book.id).chapter == 1
+        assert store.progress(book.id).percent == 60
+        assert len(store.bookmarks(book.id)) == 1
+        assert store.library()[0].title == "我的书"
+
+    def test_reparse_missing_source(self, store, book):
+        src = store.source_file(book.id)
+        os.remove(src)
+        with pytest.raises(StoreError):
+            store.reparse(book.id)
+        with pytest.raises(StoreError):
+            store.reparse("no-such-book")
+
     def test_bookmarks(self, store, book):
         b = store.add_bookmark(book.id, 0, 1, "第一章 开始", "备注")
         assert len(store.bookmarks(book.id)) == 1
