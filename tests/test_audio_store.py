@@ -112,3 +112,48 @@ class TestSafeName:
     def test_empty(self):
         assert safe_name("") == "unknown"
         assert safe_name("   ") == "unknown"
+
+
+class TestTotalBytesCache:
+    """total_bytes 缓存：state 轮询不能每次都 os.walk（见 plan.md 1.2）。"""
+
+    def test_ttl_cache_avoids_rewalk(self, audio, monkeypatch):
+        import app.audio_store as mod
+        calls = {"n": 0}
+        real_walk = mod.os.walk
+
+        def counting_walk(*a, **k):
+            calls["n"] += 1
+            return real_walk(*a, **k)
+
+        monkeypatch.setattr(mod.os, "walk", counting_walk)
+        audio.total_bytes()          # 第一次：真 walk
+        audio.total_bytes()          # TTL(30s) 内：缓存命中
+        audio.total_bytes()
+        assert calls["n"] == 1
+
+    def test_force_recompute_bypasses_cache(self, audio, monkeypatch):
+        import app.audio_store as mod
+        calls = {"n": 0}
+        real_walk = mod.os.walk
+
+        def counting_walk(*a, **k):
+            calls["n"] += 1
+            return real_walk(*a, **k)
+
+        monkeypatch.setattr(mod.os, "walk", counting_walk)
+        audio.total_bytes()
+        audio.total_bytes(max_age=0)  # 强制重算
+        assert calls["n"] == 2
+
+    def test_put_invalidates_cache(self, audio):
+        assert audio.total_bytes() == 0  # 空目录，缓存 0
+        audio.put("bid", "k" * 40, "audio/pcm;rate=24000;channels=1", pcm(), chunk_meta())
+        assert audio.total_bytes() > 0   # put 后缓存失效，重算应 > 0
+
+    def test_clear_chunks_invalidates_cache(self, audio):
+        audio.put("bid", "k" * 40, "audio/pcm;rate=24000;channels=1", pcm(), chunk_meta())
+        before = audio.total_bytes()
+        assert before > 0
+        audio.clear_chunks("bid")
+        assert audio.total_bytes() < before

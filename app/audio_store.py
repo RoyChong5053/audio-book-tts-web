@@ -161,6 +161,15 @@ class BookAudioStore:
     def __init__(self, root: str):
         self.root = root
         self._lock = threading.Lock()
+        # total_bytes 缓存：/api/state 每 2s 轮询，不能每次都 os.walk 整棵音频树。
+        # TTL 30s + 写操作（put/clear_chunks）失效；/api/storage 用 max_age=0 强制真算。
+        self._bytes_cache: int | None = None
+        self._bytes_cache_at: float = 0.0
+        self._cache_lock = threading.Lock()
+
+    def _invalidate_bytes_cache(self) -> None:
+        with self._cache_lock:
+            self._bytes_cache = None
 
     def chunk_key(self, base_url: str, model: str, voice: str, text: str) -> str:
         raw = f"{base_url}|{model}|{voice}|{text}"
@@ -212,10 +221,17 @@ class BookAudioStore:
                 json.dump(meta, f, ensure_ascii=False)
             os.replace(os.path.join(d, f"{key}.audio.tmp"), os.path.join(d, f"{key}.audio"))
             os.replace(os.path.join(d, f"{key}.json.tmp"), os.path.join(d, f"{key}.json"))
+            self._invalidate_bytes_cache()
         except OSError:
             pass
 
-    def total_bytes(self) -> int:
+    def total_bytes(self, max_age: float = 30.0) -> int:
+        """音频目录总字节数。默认 30s 缓存（state 轮询用）；max_age=0 强制重算（storage 页用）。"""
+        with self._cache_lock:
+            if (self._bytes_cache is not None
+                    and max_age >= 0
+                    and (time.monotonic() - self._bytes_cache_at) < max_age):
+                return self._bytes_cache
         total = 0
         for dirpath, _dirnames, filenames in os.walk(self.root):
             for fn in filenames:
@@ -223,6 +239,9 @@ class BookAudioStore:
                     total += os.path.getsize(os.path.join(dirpath, fn))
                 except OSError:
                     pass
+        with self._cache_lock:
+            self._bytes_cache = total
+            self._bytes_cache_at = time.monotonic()
         return total
 
     def clear_chunks(self, book_id: str | None = None) -> int:
@@ -242,6 +261,7 @@ class BookAudioStore:
                     os.remove(p)
                 except OSError:
                     pass
+        self._invalidate_bytes_cache()
         return removed
 
     def archive_dir(self, book_id: str, model: str) -> str:

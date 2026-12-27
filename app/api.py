@@ -398,7 +398,7 @@ def register_routes(app: FastAPI) -> None:
 
     @app.get("/api/storage")
     def storage():
-        return {"bytes": get_audio().total_bytes(), "path": get_audio().root}
+        return {"bytes": get_audio().total_bytes(max_age=0), "path": get_audio().root}
 
     @app.post("/api/storage/clear")
     def storage_clear(body: dict):
