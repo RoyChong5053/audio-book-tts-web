@@ -17,7 +17,7 @@ from .models import Position
 from .reading import ReadingService
 from .settings import (CHUNK_PRESETS, THEMES, TTS_FORMATS, AppSettings,
                        SettingsStore, TtsProfile, data_dir)
-from .store import BookStore, StoreError
+from .store import BookStore, StoreError, _is_svg_cover
 from .tts import TtsError, list_models, synthesize
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -170,7 +170,8 @@ def register_routes(app: FastAPI) -> None:
         path = get_store().cover_file(book_id)
         if path is None:
             raise HTTPException(404)
-        return FileResponse(path, media_type="image/jpeg")
+        media = "image/svg+xml" if _is_svg_cover(path) else "image/jpeg"
+        return FileResponse(path, media_type=media)
 
     @app.get("/api/book/{book_id}/chunks")
     def get_chunks(book_id: str):

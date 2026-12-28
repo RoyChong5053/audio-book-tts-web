@@ -22,6 +22,75 @@ from .models import Book, BookInfo, Bookmark, Position, new_id, time_ms
 from .settings import data_dir
 
 
+
+def _xml_escape(text: str) -> str:
+    return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&#39;"))
+
+
+def _svg_cover(title: str, author: str = "") -> bytes:
+    """为无封面书籍（TXT/MD 等）生成纯 SVG 封面（不依赖 PIL）。"""
+    title = (title or "未命名").strip()
+    h = 0
+    for ch in title:
+        h = (h * 31 + ord(ch)) % 360
+    h2 = (h + 42) % 360
+    chars = list(title)
+    first = _xml_escape(chars[0] if chars else "书")
+    # 最多 3 行、每行约 8 个字，超出用省略号
+    max_chars = 24
+    shown = title if len(chars) <= max_chars else title[:max_chars - 1] + "…"
+    n_chars = len(shown)
+    if n_chars <= 8:
+        lines = [shown]
+    else:
+        per_line = min(8, (n_chars + 2) // 3)
+        lines = [shown[i:i + per_line] for i in range(0, n_chars, per_line)][:3]
+    line_h = 46 if len(lines) <= 2 else 40
+    font = 34 if len(lines) <= 1 else (30 if len(lines) == 2 else 26)
+    y0 = 330
+    spans = []
+    for i, line in enumerate(lines):
+        spans.append(
+            f'<text x="200" y="{y0 + i * line_h}" text-anchor="middle" '
+            f'font-size="{font}" font-weight="700" fill="#eef4fb" '
+            f'font-family="-apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif">'
+            f'{_xml_escape(line)}</text>')
+    author_el = ""
+    if author.strip():
+        author_el = (
+            f'<text x="200" y="525" text-anchor="middle" font-size="18" '
+            f'fill="#b7c7d9" font-family="-apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif">'
+            f'{_xml_escape(author.strip())}</text>')
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="400" height="560" viewBox="0 0 400 560">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="hsl({h} 36% 27%)"/>
+<stop offset="1" stop-color="hsl({h2} 42% 13%)"/>
+</linearGradient>
+</defs>
+<rect width="400" height="560" fill="url(#g)"/>
+<text x="200" y="300" text-anchor="middle" font-size="290" font-weight="800"
+ fill="rgba(255,255,255,0.10)"
+ font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">{first}</text>
+<rect x="60" y="56" width="52" height="5" rx="2.5" fill="hsl({h} 70% 65%)"/>
+{chr(10).join(spans)}
+{author_el}
+</svg>
+"""
+    return svg.encode("utf-8")
+
+
+def _is_svg_cover(path: str | None) -> bool:
+    if not path:
+        return False
+    try:
+        with open(path, "rb") as f:
+            head = f.read(64).lstrip()
+        return head.startswith(b"<svg")
+    except OSError:
+        return False
+
 class StoreError(Exception):
     pass
 
@@ -140,6 +209,9 @@ class BookStore:
                     f.write(parsed.cover_bytes)
             except OSError:
                 cover_path = None
+        else:
+            # TXT/MD 等无内嵌封面：生成书名 SVG 封面（纯 Python，无额外依赖）
+            cover_path = self._write_svg_cover(book_id, parsed.title, parsed.author)
         book = parsed.to_book(book_id, name, cover_path, time_ms())
         self.save(book)
         return book
@@ -155,8 +227,22 @@ class BookStore:
                 book.title = title.strip()
             if author is not None:
                 book.author = author.strip()
+            # 自动生成的 SVG 封面随书名/作者更新
+            if _is_svg_cover(book.cover_path):
+                new_cover = self._write_svg_cover(book.id, book.title, book.author)
+                if new_cover:
+                    book.cover_path = new_cover
             self.save(book)
             return book
+
+    def _write_svg_cover(self, book_id: str, title: str, author: str = "") -> str | None:
+        path = os.path.join(self.covers_dir, f"{book_id}.img")
+        try:
+            with open(path, "wb") as f:
+                f.write(_svg_cover(title, author))
+            return path
+        except OSError:
+            return None
 
     def reparse(self, book_id: str) -> Book:
         """用 sources/ 里的原始文件重新解析正文（保留 ID、书名/作者、添加时间、进度、书签）。"""
@@ -184,6 +270,10 @@ class BookStore:
                         f.write(parsed.cover_bytes)
                 except OSError:
                     cover_path = old.cover_path
+            elif not cover_path or _is_svg_cover(cover_path):
+                cover_path = self._write_svg_cover(
+                    book_id, old.title.strip() or parsed.title,
+                    old.author.strip() or parsed.author) or old.cover_path
             new_book = parsed.to_book(book_id, name, cover_path, old.added_at)
             # 保留用户可见的元数据（书名/作者可能是手动改过的）
             if old.title.strip():

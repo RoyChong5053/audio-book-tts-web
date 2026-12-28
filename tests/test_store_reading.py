@@ -38,6 +38,15 @@ class TestStore:
         assert loaded.title == book.title
         assert len(loaded.chapters) == len(book.chapters)
 
+    def test_txt_generates_svg_cover_and_updates_on_rename(self, store, book):
+        assert book.cover_path and os.path.exists(book.cover_path)
+        data = open(book.cover_path, "rb").read().decode("utf-8")
+        assert data.startswith("<svg")
+        assert "测试" in data
+        store.update_meta(book.id, title="新封面名", author="作者乙")
+        data2 = open(book.cover_path, "rb").read().decode("utf-8")
+        assert "新封面名" in data2 and "作者乙" in data2
+
     def test_migrates_legacy_chapter_offsets(self, data_dir):
         from app.models import Book, Chapter, Sentence
 
