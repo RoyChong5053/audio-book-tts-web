@@ -6,6 +6,16 @@ Android [audio-book-tts](../audio-book-tts) 的桌面 Web 版：FastAPI 后端 +
 （one-api / kokoro-tts / 任意 TTS 网关）合成语音，浏览器内 Web Audio 无缝连播，
 KTV 逐字高亮，进度/书签/归档持久化。
 
+## 界面预览
+
+| 书架 | 阅读器（KTV 逐字高亮） |
+|---|---|
+| ![书架](docs/screenshots/shelf.png) | ![阅读器](docs/screenshots/reader.png) |
+
+| 设置（API Key 不回显） | 快捷键帮助 |
+|---|---|
+| ![设置](docs/screenshots/settings.png) | ![快捷键](docs/screenshots/help.png) |
+
 ## 快速开始
 
 ```bash
@@ -25,6 +35,7 @@ audiobook/sources/             原始文件
 audiobook/covers/              封面
 audiobook/progress.json        每本书进度
 audiobook/bookmarks.json       书签
+audiobook/stats.json           收听统计（每书累计 / 每日累计）
 audio/books/<id>/chunks/       句子块缓存（SHA-1 key，永不自动删除）
 audio/books/<id>/audio/<model>/  播放归档（每个播放周期一个 WAV）
 ```
