@@ -196,7 +196,7 @@
 - **修法**：拆 `web/shelf.js / reader.js / settings.js / player.js(已有)`，`<script type="module">` 或保持全局函数挂 window。无构建步骤。非紧急，放最后。
 - **验证**：页面功能不变。
 
-### 5.3 README 截图 / GIF 🟢
+### 5.3 README 截图 / GIF 🟢 ✅已完成（docs/screenshots 四张：书架/阅读器/设置/快捷键）
 - **修法**：跑起来截书架/阅读器/KTV 高亮/设置图，放 `docs/` 或 GitHub，README 引用。需要手动截图（agent 可生成占位说明）。
 - **验证**：README 渲染有图。
 
@@ -233,3 +233,4 @@
 | 2026-12-27 | 4.6 收听统计（stats.json + /api/stats + 书架今日收听） | 260e4c7 |
 | 2026-12-27 | 5.1 API 集成测试（tests/test_api.py，81 passed） | aebc02c |
 | 2026-12-27 | 5.2 app.js 拆分为 core/shelf/reader/settings/app | 026e41f |
+| 2026-12-27 | 5.3 README 截图（书架/阅读器/设置/快捷键） | 6cf3313 |
