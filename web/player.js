@@ -539,6 +539,7 @@ class AudioBookPlayer {
         const ctx = this.ensureContext();
         let buf = await ctx.decodeAudioData(data);
         buf = this._trimSilence(buf);
+        buf = this._normalizeBuffer(buf);
         this._keepBuffer(chunkIdx, buf);
         chunk.cached = true;
         return buf;
@@ -594,6 +595,33 @@ class AudioBookPlayer {
     const out = ctx.createBuffer(chCount, end - start, sr);
     for (let c = 0; c < chCount; c++) out.getChannelData(c).set(chans[c].subarray(start, end));
     return out;
+  }
+
+  /** 响度归一化：按峰值归一到约 -1 dBFS，让不同 chunk 音量一致（近静音不动） */
+  _normalizeBuffer(buf) {
+    const chCount = buf.numberOfChannels;
+    const len = buf.length;
+    if (!chCount || !len) return buf;
+    const chans = [];
+    let peak = 0;
+    for (let c = 0; c < chCount; c++) {
+      const d = buf.getChannelData(c);
+      chans.push(d);
+      for (let i = 0; i < len; i++) {
+        const a = Math.abs(d[i]);
+        if (a > peak) peak = a;
+      }
+    }
+    const TARGET = 0.89; // ≈ -1 dBFS
+    if (peak < 0.005) return buf;
+    const gain = TARGET / peak;
+    if (Math.abs(gain - 1) < 0.02) return buf;
+    for (const d of chans) {
+      for (let i = 0; i < len; i++) {
+        d[i] = Math.max(-1, Math.min(1, d[i] * gain));
+      }
+    }
+    return buf;
   }
 
   _keepBuffer(chunkIdx, buf) {
