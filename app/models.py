@@ -88,6 +88,7 @@ class Book:
     cover_path: str | None
     added_at: int
     chapters: list[Chapter] = field(default_factory=list)
+    source_hash: str = ""
 
     @property
     def total_chars(self) -> int:
@@ -128,6 +129,7 @@ class Book:
             chapter_count=len(self.chapters),
             total_chars=self.total_chars,
             added_at=self.added_at,
+            source_hash=self.source_hash,
         )
 
     def to_json(self) -> dict:
@@ -139,6 +141,7 @@ class Book:
             "sourceName": self.source_name,
             "coverPath": self.cover_path or "",
             "addedAt": self.added_at,
+            "sourceHash": self.source_hash,
             "chapters": [c.to_json() for c in self.chapters],
         }
 
@@ -153,6 +156,7 @@ class Book:
             cover_path=o.get("coverPath") or None,
             added_at=int(o.get("addedAt") or time_ms()),
             chapters=[Chapter.from_json(c) for c in o.get("chapters", [])],
+            source_hash=o.get("sourceHash", ""),
         )
 
 
@@ -166,6 +170,7 @@ class BookInfo:
     chapter_count: int
     total_chars: int
     added_at: int
+    source_hash: str = ""
 
     def to_json(self) -> dict:
         return {
@@ -177,6 +182,7 @@ class BookInfo:
             "chapters": self.chapter_count,
             "chars": self.total_chars,
             "addedAt": self.added_at,
+            "sourceHash": self.source_hash,
         }
 
 

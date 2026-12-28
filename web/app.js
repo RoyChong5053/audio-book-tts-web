@@ -375,8 +375,12 @@ async function importFiles(files) {
     showLoading(label, `${fmtBytes(f.size)} · ${hint}`);
     try {
       const info = await api.upload("/api/import", f);
-      ok++;
-      toast(`已导入《${info.title}》`);
+      if (info.duplicate) {
+        toast(`已存在《${info.title}》，跳过导入`);
+      } else {
+        ok++;
+        toast(`已导入《${info.title}》`);
+      }
     } catch (e) {
       toast(`导入失败 ${f.name}：${e.message}`, true, 5000);
     }

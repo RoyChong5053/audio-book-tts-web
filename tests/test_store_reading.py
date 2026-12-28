@@ -47,6 +47,26 @@ class TestStore:
         data2 = open(book.cover_path, "rb").read().decode("utf-8")
         assert "新封面名" in data2 and "作者乙" in data2
 
+    def test_duplicate_import_detected_by_hash(self, store):
+        import tempfile
+        from app.store import DuplicateBookError
+
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+            f.write(TXT)
+            p = f.name
+        try:
+            b1 = store.import_file(p, "书.txt", "text/plain")
+            assert b1.source_hash
+            with pytest.raises(DuplicateBookError) as ei:
+                store.import_file(p, "书副本.txt", "text/plain")
+            assert ei.value.book.id == b1.id
+            assert "已存在" in str(ei.value)
+            # 重新解析后 source_hash 保留
+            b2 = store.reparse(b1.id)
+            assert b2.source_hash == b1.source_hash
+        finally:
+            os.remove(p)
+
     def test_migrates_legacy_chapter_offsets(self, data_dir):
         from app.models import Book, Chapter, Sentence
 

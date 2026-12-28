@@ -17,7 +17,7 @@ from .models import Position
 from .reading import ReadingService
 from .settings import (CHUNK_PRESETS, THEMES, TTS_FORMATS, AppSettings,
                        SettingsStore, TtsProfile, data_dir)
-from .store import BookStore, StoreError, _is_svg_cover
+from .store import BookStore, DuplicateBookError, StoreError, _is_svg_cover
 from .tts import TtsError, list_models, synthesize
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -110,6 +110,11 @@ def register_routes(app: FastAPI) -> None:
             # 必须丢进线程池，否则阻塞 event loop 令所有请求（轮询/播放控制）卡死。
             book = await run_in_threadpool(
                 get_store().import_file, tmp_path, name, file.content_type or "")
+        except DuplicateBookError as e:
+            # 相同源文件已导入：返回已有书籍 + duplicate 标记，前端提示并跳过
+            info = e.book.to_json()
+            info["duplicate"] = True
+            return info
         except StoreError as e:
             raise HTTPException(400, str(e))
         finally:
@@ -237,6 +242,10 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(400, "文件不存在")
         try:
             book = get_store().import_file(path, os.path.basename(path), "")
+        except DuplicateBookError as e:
+            info = e.book.to_json()
+            info["duplicate"] = True
+            return info
         except StoreError as e:
             raise HTTPException(400, str(e))
         try:

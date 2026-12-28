@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -95,6 +96,25 @@ class StoreError(Exception):
     pass
 
 
+class DuplicateBookError(StoreError):
+    """导入的文件与书架中已有书籍的源文件完全相同（SHA-1）。"""
+
+    def __init__(self, book: BookInfo):
+        self.book = book
+        super().__init__(f"已存在《{book.title}》（相同文件已导入）")
+
+
+def _file_sha1(path: str) -> str:
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
 class BookStore:
 
     def __init__(self, root: str | None = None):
@@ -167,6 +187,7 @@ class BookStore:
                 chapter_count=int(o.get("chapters", 0)),
                 total_chars=int(o.get("chars", 0)),
                 added_at=int(o.get("addedAt", 0)),
+                source_hash=o.get("sourceHash", ""),
             ))
         allp = self.all_progress()  # 一次读取，排序不再逐本重读 progress.json
         out.sort(key=lambda b: self._sort_key(b, allp), reverse=True)
@@ -181,8 +202,21 @@ class BookStore:
 
     # ---------------- 导入 ----------------
 
+    def find_by_hash(self, source_hash: str) -> BookInfo | None:
+        """按源文件 SHA-1 在书库中查找已有书籍（索引里记录 sourceHash）。"""
+        if not source_hash:
+            return None
+        for info in self.library():
+            if info.source_hash and info.source_hash == source_hash:
+                return info
+        return None
+
     def import_file(self, src_path: str, name: str, mime: str = "") -> Book:
-        """同步执行；调用方放线程池。"""
+        """同步执行；调用方放线程池。相同源文件（SHA-1）重复导入抛 DuplicateBookError。"""
+        source_hash = _file_sha1(src_path)
+        dup = self.find_by_hash(source_hash)
+        if dup is not None:
+            raise DuplicateBookError(dup)
         book_id = new_id()
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else "bin"
         source = os.path.join(self.sources_dir, f"{book_id}.{ext}")
@@ -213,6 +247,7 @@ class BookStore:
             # TXT/MD 等无内嵌封面：生成书名 SVG 封面（纯 Python，无额外依赖）
             cover_path = self._write_svg_cover(book_id, parsed.title, parsed.author)
         book = parsed.to_book(book_id, name, cover_path, time_ms())
+        book.source_hash = source_hash
         self.save(book)
         return book
 
@@ -275,6 +310,7 @@ class BookStore:
                     book_id, old.title.strip() or parsed.title,
                     old.author.strip() or parsed.author) or old.cover_path
             new_book = parsed.to_book(book_id, name, cover_path, old.added_at)
+            new_book.source_hash = old.source_hash or _file_sha1(src)
             # 保留用户可见的元数据（书名/作者可能是手动改过的）
             if old.title.strip():
                 new_book.title = old.title
