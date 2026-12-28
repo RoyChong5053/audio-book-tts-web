@@ -161,6 +161,7 @@ function applyTypography() {
 async function refreshLibrary() {
   S.library = await api.get("/api/library");
   renderLibrary();
+  refreshStats();
 }
 
 function filteredLibrary() {
@@ -970,6 +971,23 @@ function renderServerState(st) {
   updateMiniPlayer();
 }
 
+/* ---------------- 收听统计 ---------------- */
+
+async function refreshStats() {
+  try {
+    const st = await api.get("/api/stats");
+    const el = $("#stats-today");
+    if (!el) return;
+    if (st.todayMs > 0) {
+      el.hidden = false;
+      const mins = Math.floor(st.todayMs / 60000);
+      el.textContent = mins >= 1 ? `今日收听 ${mins} 分钟` : "今日收听 <1 分钟";
+    } else {
+      el.hidden = true;
+    }
+  } catch { /* 忽略 */ }
+}
+
 /* ---------------- 书签 ---------------- */
 
 async function refreshBookmarks() {
@@ -1634,6 +1652,8 @@ async function init() {
   bindSettings();
   bindPlayer();
   bindKeyboard();
+  refreshStats();
+  setInterval(refreshStats, 30000);
 
   // 恢复上次会话的「继续收听」浮层
   try {

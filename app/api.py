@@ -441,6 +441,10 @@ def register_routes(app: FastAPI) -> None:
 
     # ---------------- 存储 ----------------
 
+    @app.get("/api/stats")
+    def stats():
+        return get_store().listen_stats()
+
     @app.get("/api/storage")
     def storage():
         return {"bytes": get_audio().total_bytes(max_age=0), "path": get_audio().root}

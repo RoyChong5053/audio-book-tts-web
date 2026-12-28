@@ -212,6 +212,24 @@ class TestReading:
         settings.save(s)
         return ReadingService(store, settings, audio)
 
+    def test_listen_stats_accumulates(self, store, settings, audio, book):
+        rs = self._service(store, settings, audio)
+        try:
+            rs.open_book(book.id)
+            rs.play()
+            rs._last_report_at -= 4.0  # 模拟 4 秒前的一次播放起点
+            rs.report_progress(0, 0, 0.5, 0, 10)
+            st = store.listen_stats()
+            assert 3000 <= st["todayMs"] <= 5000
+            assert st["books"][book.id] == st["todayMs"]
+            # 暂停后不再累计
+            rs.pause()
+            before = store.listen_stats()["todayMs"]
+            rs.report_progress(0, 0, 0.5, 0, 10)
+            assert store.listen_stats()["todayMs"] == before
+        finally:
+            rs.stop()
+
     def test_open_and_state(self, store, settings, audio, book):
         rs = self._service(store, settings, audio)
         st = rs.open_book(book.id)

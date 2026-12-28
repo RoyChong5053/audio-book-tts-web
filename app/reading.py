@@ -120,6 +120,7 @@ class ReadingService:
         self._frontier_percent = 0
         self._frontier_char_offset = -1
         self._cmds: list[str] = []  # CLI 下发的命令，前端轮询 state 时取走
+        self._last_report_at = 0.0   # 收听统计：上次 report_progress 的墙钟时间
 
     # ---------------- 对外 ----------------
 
@@ -257,18 +258,21 @@ class ReadingService:
                 self._move_to(chapter, sentence, char_offset)
             self._playing = True
             self._error = None
+            self._last_report_at = time.time()
             self._open_archive()
             return self.state()
 
     def pause(self) -> dict:
         with self._lock:
             self._playing = False
+            self._last_report_at = 0.0
             self._close_archive()
             return self.state()
 
     def stop(self) -> dict:
         with self._lock:
             self._playing = False
+            self._last_report_at = 0.0
             self._close_archive()
             self._stop_session()
             self._session = None
@@ -295,6 +299,15 @@ class ReadingService:
                 char_offset=char_offset,
             )
             self.store.save_progress(self._book_id, pos)
+            # 收听统计：按两次上报的墙钟差累计（封顶 15s，防后台挂起后误加）
+            now = time.time()
+            if self._playing:
+                last = self._last_report_at
+                if last > 0:
+                    delta_ms = int(max(0.0, min(now - last, 15.0)) * 1000)
+                    if delta_ms > 0:
+                        self.store.add_listen_ms(self._book_id, delta_ms)
+                self._last_report_at = now
 
     def chunk_played(self, chunk_index: int) -> None:
         """浏览器确认「这块开始播了」：append 进归档 + 推进 frontier。"""

@@ -125,6 +125,7 @@ class BookStore:
         self.index_file = os.path.join(self.books_dir, "index.json")
         self.progress_file = os.path.join(self.root, "progress.json")
         self.bookmarks_file = os.path.join(self.root, "bookmarks.json")
+        self.stats_file = os.path.join(self.root, "stats.json")
         for d in (self.books_dir, self.sources_dir, self.covers_dir):
             os.makedirs(d, exist_ok=True)
         # RLock：delete() 持锁时会调 _remove_progress()（也要拿锁）
@@ -417,6 +418,42 @@ class BookStore:
             raw[f"p_{book_id}"] = pos.to_json()
             self._write_json(self.progress_file, raw)
             self._progress_cache = None  # 显式失效（mtime 粒度可能不够细）
+
+    # ---------------- 收听统计 ----------------
+
+    def add_listen_ms(self, book_id: str, ms: int) -> None:
+        """累计收听时长：每书累计 + 每日累计（stats.json）。"""
+        if not book_id or ms <= 0:
+            return
+        with self._lock:
+            raw = self._read_json(self.stats_file)
+            if not isinstance(raw, dict):
+                raw = {}
+            books = raw.get("books") if isinstance(raw.get("books"), dict) else {}
+            days = raw.get("days") if isinstance(raw.get("days"), dict) else {}
+            books[book_id] = int(books.get(book_id, 0)) + int(ms)
+            day = time.strftime("%Y-%m-%d")
+            days[day] = int(days.get(day, 0)) + int(ms)
+            # 只保留最近 90 天
+            for k in sorted(days.keys())[:-90]:
+                days.pop(k, None)
+            raw["books"] = books
+            raw["days"] = days
+            self._write_json(self.stats_file, raw)
+
+    def listen_stats(self) -> dict:
+        raw = self._read_json(self.stats_file)
+        if not isinstance(raw, dict):
+            raw = {}
+        books = raw.get("books") if isinstance(raw.get("books"), dict) else {}
+        days = raw.get("days") if isinstance(raw.get("days"), dict) else {}
+        today = time.strftime("%Y-%m-%d")
+        return {
+            "todayMs": int(days.get(today, 0)),
+            "totalMs": sum(int(v) for v in books.values()),
+            "books": {str(k): int(v) for k, v in books.items()},
+            "days": {str(k): int(v) for k, v in days.items()},
+        }
 
     def _remove_progress(self, book_id: str) -> None:
         with self._lock:
