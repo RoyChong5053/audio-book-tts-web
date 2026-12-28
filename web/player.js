@@ -47,6 +47,8 @@ class AudioBookPlayer {
     this._epoch = 0;
     this.finished = false;
     this.error = null;
+    this.loopSentence = false; // 单句循环：当前句播完回绕到句首重播
+    this._loopPending = false;
   }
 
   on(name, fn) { this.listeners[name] = fn; }
@@ -312,6 +314,7 @@ class AudioBookPlayer {
   /** 当前块快播完时，提前取下一块并排程；每帧由 tick 轻量检查 */
   _maybeScheduleNext(epoch) {
     if (epoch !== this._epoch || !this.playing || this.paused) return;
+    if (this.loopSentence) return; // 单句循环时不预排下一块（避免越过句尾）
     if (this._scheduled || this._scheduling || !this.currentSource || !this.ctx) return;
     const next = this.nextPlayable(this.currentChunk + 1);
     if (next < 0) return;
@@ -334,6 +337,11 @@ class AudioBookPlayer {
 
   async _onChunkEnded(epoch) {
     if (epoch !== this._epoch || !this.playing || this.paused) return;
+    // 单句循环：块播完时也回绕到本块末句句首，不进入下一块
+    if (this.loopSentence) {
+      const pos = this.currentPosition();
+      if (pos && this._maybeLoopSentence(pos)) return;
+    }
     // 下一块已提前排好：无缝切到它（onended 由排程时挂的回调继续接力）
     if (this._scheduled) {
       const sch = this._scheduled;
@@ -570,6 +578,7 @@ class AudioBookPlayer {
       const pos = this.currentPosition();
       if (!pos) return;
       this.emit("highlight", pos);
+      if (this.loopSentence) this._maybeLoopSentence(pos);
       const now = Date.now();
       if (now - this._lastReport > 3500) {
         this._lastReport = now;
@@ -577,6 +586,23 @@ class AudioBookPlayer {
       }
     };
     this._raf = requestAnimationFrame(tick);
+  }
+
+  /** 单句循环：当前句已播到句尾字符之后 → 从该句句首重播 */
+  _maybeLoopSentence(pos) {
+    if (!this.playing || this.paused || this._loopPending || !this.book) return false;
+    const sent = this.book.chapters[pos.chapter]?.sentences?.[pos.sentenceIndex];
+    if (!sent) return false;
+    if (pos.charIndex < sent[2]) return false; // 还没播到句尾
+    const ci = this.chunkForSentence(pos.chapter, pos.sentenceIndex);
+    if (ci < 0) return false;
+    this._loopPending = true;
+    this.nextStartWhen = 0;
+    this.currentChunk = ci;
+    this._playChunkAt(ci, sent[1], this._epoch)
+      .catch(() => {})
+      .finally(() => { this._loopPending = false; });
+    return true;
   }
 
   _stopTick() {

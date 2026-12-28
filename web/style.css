@@ -339,6 +339,9 @@ kbd {
 #progress-remaining { color: var(--accent); }
 .player-controls { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; position: relative; }
 .speed-wrap select { padding: 6px 8px; font-size: 13px; }
+#btn-loop { padding: 5px 10px; font-size: 12px; color: var(--dim); }
+#btn-loop.active { background: var(--accent); color: #06263c; border-color: transparent; font-weight: 600; }
+
 .buffer-area {
   position: absolute; right: 0; top: 50%; transform: translateY(-50%);
   display: flex; align-items: center; gap: 8px;

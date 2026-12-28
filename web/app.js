@@ -1708,6 +1708,13 @@ async function init() {
   $("#btn-back").onclick = closeBook;
   $("#btn-play").onclick = () => togglePlay();
   $("#btn-retry").onclick = () => retryPlayback();
+  // 单句循环开关
+  $("#btn-loop").onclick = () => {
+    const p = S.player;
+    p.loopSentence = !p.loopSentence;
+    $("#btn-loop").classList.toggle("active", p.loopSentence);
+    toast(p.loopSentence ? "单句循环：开" : "单句循环：关");
+  };
   $("#btn-prev-sentence").onclick = () => prevSentence();
   $("#btn-next-sentence").onclick = () => nextSentence();
   $("#btn-prev-chapter").onclick = () => prevChapter();
