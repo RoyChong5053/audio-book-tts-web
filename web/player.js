@@ -537,7 +537,8 @@ class AudioBookPlayer {
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.arrayBuffer();
         const ctx = this.ensureContext();
-        const buf = await ctx.decodeAudioData(data);
+        let buf = await ctx.decodeAudioData(data);
+        buf = this._trimSilence(buf);
         this._keepBuffer(chunkIdx, buf);
         chunk.cached = true;
         return buf;
@@ -548,6 +549,51 @@ class AudioBookPlayer {
       }
     }
     throw lastErr || new Error("取块失败");
+  }
+
+  /** 首尾静音裁剪：10ms 帧 RMS 定位有效语音段，保留 20ms 边距（无裁剪价值时原样返回） */
+  _trimSilence(buf) {
+    const chCount = buf.numberOfChannels;
+    const len = buf.length;
+    const sr = buf.sampleRate;
+    if (!chCount || !len || !sr) return buf;
+    const frame = Math.max(1, Math.round(sr * 0.01));
+    const frames = Math.ceil(len / frame);
+    const chans = [];
+    for (let c = 0; c < chCount; c++) chans.push(buf.getChannelData(c));
+    const rms = new Float32Array(frames);
+    let peakRms = 0;
+    for (let f = 0; f < frames; f++) {
+      const a = f * frame, b = Math.min(len, a + frame);
+      let sum = 0;
+      for (let c = 0; c < chCount; c++) {
+        const d = chans[c];
+        for (let i = a; i < b; i++) sum += d[i] * d[i];
+      }
+      const r = Math.sqrt(sum / Math.max(1, (b - a) * chCount));
+      rms[f] = r;
+      if (r > peakRms) peakRms = r;
+    }
+    if (peakRms <= 0) return buf;
+    const thresh = Math.max(0.002, peakRms * 0.05);
+    let first = -1, last = -1;
+    for (let f = 0; f < frames; f++) {
+      if (rms[f] >= thresh) {
+        if (first < 0) first = f;
+        last = f;
+      }
+    }
+    if (first < 0) return buf;
+    const pad = Math.round(sr * 0.02);
+    const start = Math.max(0, first * frame - pad);
+    const end = Math.min(len, (last + 1) * frame + pad);
+    // 裁剪收益太小或剩余太短（<100ms）就不裁
+    if (start < sr * 0.01 && end > len - sr * 0.01) return buf;
+    if (end - start < sr * 0.1) return buf;
+    const ctx = this.ensureContext();
+    const out = ctx.createBuffer(chCount, end - start, sr);
+    for (let c = 0; c < chCount; c++) out.getChannelData(c).set(chans[c].subarray(start, end));
+    return out;
   }
 
   _keepBuffer(chunkIdx, buf) {
