@@ -1,7 +1,7 @@
 /* 听书 PWA service worker：只缓存静态壳，API 一律走网络。 */
 
-const CACHE = "abook-v1";
-const SHELL = ["/", "/style.css", "/player.js", "/app.js", "/manifest.webmanifest", "/favicon.svg"];
+const CACHE = "abook-v2";
+const SHELL = ["/", "/style.css", "/player.js", "/core.js", "/shelf.js", "/reader.js", "/settings.js", "/app.js", "/manifest.webmanifest", "/favicon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
