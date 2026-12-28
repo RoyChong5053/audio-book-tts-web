@@ -187,7 +187,7 @@
 
 ## 阶段 5 · 工程化
 
-### 5.1 API 集成测试 🟠
+### 5.1 API 集成测试 🟠 ✅已完成
 - **现状**：58 个测试全是单元级（parser/chunker/store/tts/audio_store/deadlocks），无路由测试。
 - **修法**：加 `tests/test_api.py`，用 `fastapi.testclient.TestClient` + 临时数据目录（monkeypatch `AUDIOBOOK_DATA`）覆盖：import（txt）→ library → open → play → report → state → progress → bookmarks → archives → settings → storage/clear。用现有测试 fixture 风格（`tests/conftest.py`）。
 - **验证**：`pytest tests/ -q` 全过且覆盖主要路由。
@@ -231,3 +231,4 @@
 | 2026-12-27 | 4.4 TXT/MD SVG 封面生成（随书名/作者更新） | 870eb91 |
 | 2026-12-27 | 4.5 导入去重（SHA-1 + duplicate 标记 + toast） | fd42482 |
 | 2026-12-27 | 4.6 收听统计（stats.json + /api/stats + 书架今日收听） | 260e4c7 |
+| 2026-12-27 | 5.1 API 集成测试（tests/test_api.py，81 passed） | aebc02c |
